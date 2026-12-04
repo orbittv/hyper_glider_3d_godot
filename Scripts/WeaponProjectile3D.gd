@@ -176,6 +176,19 @@ func deactivate_projectile() -> void:
 	target_entity = null
 
 
+func convert_to_reflected_player_bolt(new_vel: Vector3, new_damage: float) -> void:
+	is_enemy = false
+	kind = Kind.PLASMA_HEAVY
+	damage = new_damage
+	hit_radius = 1.05
+	splash_radius = 3.2
+	lifetime = 2.4
+	age = 0.0
+	velocity = new_vel
+	target_entity = null
+	_configure_plasma_visual(true)
+
+
 func setup_projectile(
 	p_kind: Kind,
 	start_pos: Vector3,

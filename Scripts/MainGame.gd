@@ -60,6 +60,7 @@ var _combo: int = 1
 var _combo_timer: float = 0.0
 var _stat_destroyed: int = 0
 var _stat_grazes: int = 0
+var _stat_deflects: int = 0
 var _max_combo_reached: int = 1
 var _boost_fov_kick: float = 0.0
 var _bar_boss_trail: ProgressBar
@@ -364,14 +365,21 @@ func _show_toast(msg: String) -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	var vp: Viewport = get_viewport()
+	if vp != null and vp.size_changed.is_connected(_apply_hud_safe_margins):
+		vp.size_changed.disconnect(_apply_hud_safe_margins)
 	if _toast_tween != null and _toast_tween.is_valid():
 		_toast_tween.kill()
 	_toast_tween = null
+	_active_boss = null
+	_frame_entities.clear()
 	_active_touches.clear()
 	_modal_cards.clear()
 	_floating_labels.clear()
 	_free_floating_labels.clear()
 	_hangar_rows.clear()
+	_hull_rows.clear()
+	_overclock_row.clear()
 	_slot_panels.clear()
 	_slot_labels.clear()
 	_shield_dots.clear()
@@ -482,7 +490,7 @@ func _apply_touch_delta(delta_px: Vector2, cur_pos: Vector2) -> void:
 		vp_size = Vector2(_view_w, _view_h)
 
 	if _config.swipe_control_enabled:
-		var sens: float = _config.glider_responsiveness
+		var sens: float = _config.glider_responsiveness * _config.get_hull_responsiveness_mult()
 		var dx: float = (delta_px.x / vp_size.x) * (Glider3DController.BOUNDS_X * 2.35) * sens
 		var y_sign: float = 1.0 if _config.invert_y_axis else -1.0
 		var dy: float = (delta_px.y / vp_size.y) * ((Glider3DController.BOUNDS_Y_MAX - Glider3DController.BOUNDS_Y_MIN) * 2.25) * sens * y_sign
@@ -831,10 +839,9 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 				if chain_target != null:
 					if randf() < 0.35:
 						_fx3d.spawn_graze_arc(laser_target.global_position, chain_target.global_position, Color(1.0, 0.45, 0.96))
-					if chain_target.apply_damage(laser_dps * 0.55 * delta):
-						_on_meteor_destroyed(chain_target)
-			if laser_target.apply_damage(laser_dps * delta):
-				_on_meteor_destroyed(laser_target)
+					if _apply_damage_to_entity(chain_target, laser_dps * 0.55 * delta):
+						pass
+			_apply_damage_to_entity(laser_target, laser_dps * delta)
 		else:
 			_glider.hide_quantum_laser()
 	else:
@@ -1009,16 +1016,13 @@ func _update_projectiles_3d(delta: float) -> void:
 		if proj.is_enemy:
 			var d_to_glider: float = p_pos.distance_to(g_pos)
 			if _glider.is_barrel_rolling() and d_to_glider <= proj.hit_radius + 3.2:
-				# Рикошет вражеской плазмы 360°-Бочкой обратно во врагов!
-				proj.is_enemy = false
-				proj.damage = 65.0 + _config.get_plasma_damage_bonus()
-				proj.age = 0.0
+				# Рикошет вражеской плазмы 360°-Бочкой обратно во врагов (с золотой перекраской и Оверклоком!)
 				var reflect_target: SpaceEntity3D = _find_best_meteor_target(95.0, 12.0)
-				if reflect_target != null:
-					proj.velocity = (reflect_target.global_position - p_pos).normalized() * 128.0
-				else:
-					proj.velocity = Vector3(0.0, 0.0, -128.0)
-				var def_pts: int = 85 * _combo
+				var reflect_vel: Vector3 = (reflect_target.global_position - p_pos).normalized() * 128.0 if reflect_target != null else Vector3(0.0, 0.0, -128.0)
+				var reflect_dmg: float = (65.0 + _config.get_plasma_damage_bonus()) * _config.get_overclock_damage_multiplier()
+				proj.convert_to_reflected_player_bolt(reflect_vel, reflect_dmg)
+				_stat_deflects += 1
+				var def_pts: int = _scale_score(85 * _combo)
 				_score += def_pts
 				_add_hyper_charge(7.5)
 				_audio.play_graze(_combo)
@@ -1048,13 +1052,7 @@ func _update_projectiles_3d(delta: float) -> void:
 				hit_any = true
 				var spark_col := Color(0.28, 1.0, 0.62) if proj.kind == WeaponProjectile3D.Kind.PLASMA_HEAVY else Color(0.22, 0.94, 1.0)
 				_fx3d.spawn_hit_spark(p_pos, spark_col)
-				var was_enraged: bool = ent.boss_enraged
-				var killed: bool = ent.apply_damage(proj.damage)
-				if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D and ent.boss_enraged and not was_enraged:
-					_audio.play_boss_warning()
-					_show_banner(ent.boss_title + " — ФАЗА ЯРОСТИ!", Color(1.0, 0.32, 0.25), 2.4)
-				if killed:
-					_on_meteor_destroyed(ent)
+				_apply_damage_to_entity(ent, proj.damage)
 
 				# Если у снаряда есть взрывная волна (Тяжёлая плазма или 3D-Ракета)
 				if proj.splash_radius > 0.1:
@@ -1066,6 +1064,19 @@ func _update_projectiles_3d(delta: float) -> void:
 		i -= 1
 
 
+func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
+	if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
+		return false
+	var was_enraged: bool = ent.boss_enraged
+	var killed: bool = ent.apply_damage(amount)
+	if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D and ent.boss_enraged and not was_enraged:
+		_audio.play_boss_warning()
+		_show_banner(ent.boss_title + " — ФАЗА ЯРОСТИ!", Color(1.0, 0.32, 0.25), 2.4)
+	if killed:
+		_on_meteor_destroyed(ent)
+	return killed
+
+
 func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: Color) -> void:
 	_fx3d.spawn_meteor_explosion(center, radius * 0.35, col, true)
 	var r_sq: float = radius * radius
@@ -1074,8 +1085,7 @@ func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: C
 		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
 		if center.distance_squared_to(ent.global_position) <= r_sq:
-			if ent.apply_damage(aoe_dmg):
-				_on_meteor_destroyed(ent)
+			_apply_damage_to_entity(ent, aoe_dmg)
 
 
 func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
@@ -1145,8 +1155,7 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 			var other := other_node as SpaceEntity3D
 			if other != null and other != ent and other.is_hostile() and not other.is_destroyed and not other.is_queued_for_deletion():
 				if pos.distance_to(other.global_position) <= blast_r:
-					if other.apply_damage(blast_dmg):
-						_on_meteor_destroyed(other)
+					_apply_damage_to_entity(other, blast_dmg)
 	else:
 		_audio.play_asteroid_explode()
 		_cam_shake = maxf(_cam_shake, 0.22)
@@ -1289,8 +1298,9 @@ func _trigger_graze_bonus(threat_pos: Vector3) -> void:
 			_shields += 1
 			_spawn_floating_3d_text(g_pos + Vector3(0.0, 1.2, 0.0), "5/5 НА ГРАНИ -> +1 ЩИТ!", Color(0.28, 1.0, 0.72))
 		else:
-			_score += 250
-			_spawn_floating_3d_text(g_pos + Vector3(0.0, 1.2, 0.0), "СВЕРХЗАРЯД ЩИТА +250!", Color(1.0, 0.88, 0.30))
+			var over_pts: int = _scale_score(250)
+			_score += over_pts
+			_spawn_floating_3d_text(g_pos + Vector3(0.0, 1.2, 0.0), "СВЕРХЗАРЯД ЩИТА +%d!" % over_pts, Color(1.0, 0.88, 0.30))
 	else:
 		_spawn_floating_3d_text(threat_pos, "НА ГРАНИ x%d +%d" % [_combo, graze_pts], Color(0.35, 0.98, 1.0))
 
@@ -1398,6 +1408,7 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 	match ent.kind:
 		SpaceEntity3D.Kind.ORB_ENERGY:
 			_combo = mini(_combo + 1, 8)
+			_max_combo_reached = maxi(_max_combo_reached, _combo)
 			_combo_timer = 4.5
 			var pts: int = _scale_score(85 * _combo)
 			_score += pts
@@ -1415,10 +1426,10 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 
 			if _shields < _max_shields:
 				_shields += 1
-				_score += (90 + cleared_bolts * 35) * _combo
+				_score += _scale_score((90 + cleared_bolts * 35) * _combo)
 				_spawn_floating_3d_text(pos, "+1 ЩИТ • ЭМИ-ОЧИСТКА!", Color(0.24, 1.0, 0.68))
 			else:
-				var emp_pts: int = (280 + cleared_bolts * 35) * _combo
+				var emp_pts: int = _scale_score((280 + cleared_bolts * 35) * _combo)
 				_score += emp_pts
 				_apply_aoe_explosion(_glider.global_position + Vector3(0.0, 0.0, -18.0), 18.0, 85.0, Color(0.24, 1.0, 0.72))
 				_spawn_floating_3d_text(pos, "СВЕРХЗАРЯД ЭМИ +%d!" % emp_pts, Color(1.0, 0.88, 0.30))
@@ -1427,7 +1438,7 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 		SpaceEntity3D.Kind.ORB_QUANTUM_CRYSTAL:
 			var cr_val: int = maxi(1, ent.crystal_value)
 			_award_crystals(cr_val, false)
-			_score += 60 * cr_val * _combo
+			_score += _scale_score(60 * cr_val * _combo)
 			_audio.play_orb_pickup(true, _combo)
 			var cr_col: Color = Color(1.0, 0.88, 0.28) if cr_val > 1 else Color(0.45, 0.95, 1.0)
 			_spawn_floating_3d_text(pos, "+%d КР" % cr_val, cr_col)
@@ -1484,6 +1495,7 @@ func _damage_glider_shield(hit_pos: Vector3) -> void:
 		_apply_aoe_explosion(_glider.global_position, wave_r, 120.0, Color(0.24, 0.94, 1.0))
 
 	if _shields < 0:
+		_shields = 0
 		_trigger_game_over()
 
 
@@ -1491,11 +1503,12 @@ func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 	_audio.play_black_hole_enter()
 	_audio.set_tunnel_mode(true)
 	_tunnel_timer = 9.5 + _config.get_hyper_duration_bonus()
-	_score += 500 * _combo
+	var tunnel_pts: int = _scale_score(500 * _combo)
+	_score += tunnel_pts
 	_cam_shake = 0.85
 	_trigger_screen_flash(Color(0.65, 0.28, 1.0), 0.58)
 	_show_banner("ПРОРЫВ СКВОЗЬ ЧЁРНУЮ ДЫРУ -> 3D ГИПЕР-ТУННЕЛЬ!", Color(0.42, 1.0, 0.85), 3.4)
-	_spawn_floating_3d_text(bh_pos, "ГИПЕР-ТУННЕЛЬ +500!", Color(0.85, 0.45, 1.0))
+	_spawn_floating_3d_text(bh_pos, "ГИПЕР-ТУННЕЛЬ +%d!" % tunnel_pts, Color(0.85, 0.45, 1.0))
 
 	# Расчищаем текущие метеориты, вражеские корабли и вражеские снаряды при входе в Чёрную дыру
 	_clear_enemy_projectiles(true)
@@ -1527,7 +1540,7 @@ func _add_hyper_charge(amount: float) -> void:
 
 
 func _try_activate_hyper_core() -> void:
-	if _state != GameState.PLAYING or _hyper_charge < 100.0 or _hyper_timer > 0.0:
+	if _state != GameState.PLAYING or _hyper_charge < 100.0 or _hyper_timer > 0.0 or _tunnel_timer > 0.0:
 		return
 	_hyper_charge = 0.0
 	_hyper_timer = 6.2 + _config.get_hyper_duration_bonus()
@@ -1615,7 +1628,9 @@ func _spawn_floating_3d_text(world_pos: Vector3, text: String, col: Color) -> vo
 		lbl.visible = true
 
 	lbl.modulate = Color.WHITE
-	lbl.position = screen_pt - Vector2(90.0, 12.0)
+	var clamped_x: float = clampf(screen_pt.x - 90.0, 8.0, maxf(8.0, _view_w - 188.0))
+	var clamped_y: float = clampf(screen_pt.y - 12.0, _safe_top_vp + 152.0, maxf(_safe_top_vp + 160.0, _view_h - 60.0 - _safe_bot_vp))
+	lbl.position = Vector2(clamped_x, clamped_y)
 	_floating_labels.append({
 		"label": lbl,
 		"age": 0.0,
@@ -1715,6 +1730,7 @@ func _start_new_run() -> void:
 	_combo_timer = 0.0
 	_stat_destroyed = 0
 	_stat_grazes = 0
+	_stat_deflects = 0
 	_max_combo_reached = 1
 	_boost_fov_kick = 0.0
 	_boss_bar_trail_val = 100.0
@@ -1786,7 +1802,7 @@ func _trigger_game_over() -> void:
 		+ "СЧЁТ: %d%s\n" % [_score, rec_tag]
 		+ "ДОСТИГНУТА ВОЛНА: %d\n" % _wave
 		+ "ЛУЧШИЙ РЕКОРД: %d\n" % _config.get_high_score(_is_assault_mode)
-		+ "УНИЧТОЖЕНО: %d • НА ГРАНИ: %d • МАКС. КОМБО: x%d\n\n" % [_stat_destroyed, _stat_grazes, _max_combo_reached]
+		+ "УНИЧТОЖЕНО: %d • НА ГРАНИ: %d • РИКОШЕТОВ: %d • МАКС. КОМБО: x%d\n\n" % [_stat_destroyed, _stat_grazes, _stat_deflects, _max_combo_reached]
 		+ "СОБРАНО КВАНТОВЫХ КРИСТАЛЛОВ: +%d" % earned_credits
 	)
 	_gameover_overlay.visible = true
@@ -2253,7 +2269,7 @@ func _update_hud_ui() -> void:
 
 	var sec_mode: int = 2 if _tunnel_timer > 0.0 else (1 if _hyper_timer > 0.0 else (3 if _get_active_special_weapons_count() >= 3 else 0))
 	var sec_tenths: int = int(round((_tunnel_timer if sec_mode == 2 else _hyper_timer) * 10.0))
-	if sec_mode != _hud_c_sector_mode or (sec_mode > 0 and sec_tenths != _hud_c_sector_tenths) or (sec_mode == 0 and _sector_index != _hud_c_sector_idx) or (sec_mode == 3 and _hud_c_sector_mode != 3):
+	if sec_mode != _hud_c_sector_mode or ((sec_mode == 1 or sec_mode == 2) and sec_tenths != _hud_c_sector_tenths) or (sec_mode == 0 and _sector_index != _hud_c_sector_idx):
 		_hud_c_sector_mode = sec_mode
 		_hud_c_sector_tenths = sec_tenths
 		_hud_c_sector_idx = _sector_index
@@ -2732,6 +2748,7 @@ func _build_hangar_overlay() -> void:
 	btn_close.pressed.connect(func() -> void:
 		_audio.play_ui_click()
 		_hangar_overlay.visible = false
+		_update_hud_ui()
 	)
 	card_vbox.add_child(btn_close)
 

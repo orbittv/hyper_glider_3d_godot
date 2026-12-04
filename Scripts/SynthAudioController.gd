@@ -18,6 +18,8 @@ var _sfx_cursor: int = 0
 var _last_asteroid_explode_msec: int = 0
 var _last_laser_hum_msec: int = 0
 var _last_plasma_fire_msec: int = 0
+var _is_hyper_music: bool = false
+var _is_tunnel_music: bool = false
 
 var _stream_music: AudioStreamMP3
 var _stream_orb_pickup: AudioStreamWAV
@@ -105,13 +107,24 @@ func apply_volumes(new_music_vol: float, new_sfx_vol: float) -> void:
 
 
 func set_hyper_mode(enabled: bool) -> void:
-	if _music_player != null:
-		_music_player.pitch_scale = 1.12 if enabled else 1.0
+	_is_hyper_music = enabled
+	_sync_music_pitch()
 
 
 func set_tunnel_mode(enabled: bool) -> void:
-	if _music_player != null:
-		_music_player.pitch_scale = 1.18 if enabled else 1.0
+	_is_tunnel_music = enabled
+	_sync_music_pitch()
+
+
+func _sync_music_pitch() -> void:
+	if _music_player == null:
+		return
+	if _is_tunnel_music:
+		_music_player.pitch_scale = 1.18
+	elif _is_hyper_music:
+		_music_player.pitch_scale = 1.12
+	else:
+		_music_player.pitch_scale = 1.0
 
 
 func _play_sfx(stream: AudioStreamWAV, pitch: float = 1.0, vol_scale: float = 1.0) -> void:

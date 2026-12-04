@@ -120,6 +120,12 @@ static func pick_random_weapon_orb_kind() -> Kind:
 	return WEAPON_ORB_KINDS[randi() % WEAPON_ORB_KINDS.size()]
 
 
+func _exit_tree() -> void:
+	_boss_aux_nodes.clear()
+	_boss_sight_insts.clear()
+	boss_aim_points.clear()
+
+
 static func clear_static_caches() -> void:
 	_rock_meshes.clear()
 	_orb_materials.clear()

@@ -88,6 +88,15 @@ func _ready() -> void:
 	set_sector_palette(0)
 
 
+func _exit_tree() -> void:
+	_tunnel_ring_nodes.clear()
+	_tunnel_ring_mats.clear()
+	_tunnel_ring_base_colors.clear()
+	_star_positions.clear()
+	_star_Colors.clear()
+	_star_scales.clear()
+
+
 func _setup_world_environment() -> void:
 	_world_env = WorldEnvironment.new()
 	var env := Environment.new()
