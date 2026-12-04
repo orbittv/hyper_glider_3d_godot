@@ -65,6 +65,7 @@ var _boss_sight_insts: Array[MeshInstance3D] = []
 var _boss_dash_target: Vector2 = Vector2.ZERO
 var _boss_dash_timer: float = 0.0
 var _hit_flash_timer: float = 0.0
+var _hit_flash_cd: float = 0.0
 var _base_rock_mat: Material
 
 # Статический кэш процедурно сгенерированных 3D-скал и материалов
@@ -1088,9 +1089,11 @@ func apply_damage(amount: float) -> bool:
 	if is_destroyed or not is_hostile():
 		return false
 	hp -= amount
-	_hit_flash_timer = 0.07
-	if _rock_mesh_inst != null and _mat_hit_flash != null:
-		_rock_mesh_inst.material_override = _mat_hit_flash
+	if _hit_flash_cd <= 0.0:
+		_hit_flash_timer = 0.055
+		_hit_flash_cd = 0.14
+		if _rock_mesh_inst != null and _mat_hit_flash != null:
+			_rock_mesh_inst.material_override = _mat_hit_flash
 	if kind == Kind.ENEMY_BOSS_3D and not boss_enraged and hp > 0.0 and hp <= max_hp * 0.45:
 		boss_enraged = true
 		fire_interval = maxf(0.58, fire_interval * 0.68)
@@ -1102,6 +1105,8 @@ func apply_damage(amount: float) -> bool:
 
 func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_radius: float) -> bool:
 	age += delta
+	if _hit_flash_cd > 0.0:
+		_hit_flash_cd = maxf(0.0, _hit_flash_cd - delta)
 
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer -= delta

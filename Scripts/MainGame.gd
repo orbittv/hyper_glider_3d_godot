@@ -649,18 +649,19 @@ func _update_gameplay_3d(delta: float) -> void:
 		if _banner_timer <= 0.0 and _lbl_banner != null:
 			_lbl_banner.visible = false
 
-	# Прогресс волны (при активном 3D-Боссе таймер ждёт победы над Боссом)
+	# Прогресс волны (при активном 3D-Боссе или летящей Чёрной дыре перед боссовой волной ждём завершения!)
 	var has_boss: bool = is_instance_valid(_active_boss) and not _active_boss.is_destroyed and not _active_boss.is_queued_for_deletion()
+	var active_bh: bool = _has_active_black_hole()
 	if not is_tunnel and not has_boss:
 		_wave_timer += delta
-		if _wave_timer >= _wave_duration:
+		var next_is_boss: bool = ((_wave + 1) % 3 == 0)
+		if _wave_timer >= _wave_duration and not (next_is_boss and active_bh):
 			_wave_timer = 0.0
 			_wave += 1
 			_config.update_wave_checkpoint(_is_assault_mode, _wave)
 			if _wave % 3 == 0:
-				_active_boss = _director.spawn_boss_3d(_entities_root, _wave, _base_forward_speed)
-				_audio.play_boss_warning()
-				_show_banner("ВНИМАНИЕ! В СЕКТОРЕ " + _active_boss.boss_title + "!", Color(1.0, 0.35, 0.55), 3.4)
+				_spawn_wave_boss()
+				has_boss = true
 			else:
 				_show_banner("ВОЛНА %d — СКОРОСТЬ ПОТОКА РАСТЁТ!" % _wave, Color(0.32, 0.96, 1.0), 2.3)
 
@@ -724,7 +725,8 @@ func _update_gameplay_3d(delta: float) -> void:
 		_base_forward_speed + wave_speed_add,
 		_is_assault_mode,
 		is_tunnel,
-		_has_active_black_hole()
+		active_bh,
+		has_boss
 	)
 
 	# Автоматическая стрельба плазмой и мульти-арсеналом из 3D-глайдера (только при наличии угроз на пути!)
@@ -1131,7 +1133,7 @@ func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: C
 
 
 func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
-	if ent == null or ent.is_queued_for_deletion():
+	if ent == null or ent.is_destroyed or ent.is_queued_for_deletion():
 		return
 	ent.is_destroyed = true
 	var pos: Vector3 = ent.global_position
@@ -1509,9 +1511,25 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 
 
 func _on_glider_hit_meteor(ent: SpaceEntity3D) -> void:
+	if ent == null or ent.is_destroyed or ent.is_queued_for_deletion():
+		return
 	var pos: Vector3 = ent.global_position
 	var rad: float = ent.radius
+	# Во время 360°-Бочки глайдер чисто уходит от столкновения виражом (без ложного взрыва урона!)
+	if _glider.is_barrel_rolling():
+		if not ent.grazed:
+			ent.grazed = true
+			_trigger_graze_bonus(pos)
+		return
+	# В окно послеударной неуязвимости не спамим взрывами по Боссу 60 раз в секунду!
+	if _glider.is_damage_invulnerable():
+		if ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
+			ent.is_destroyed = true
+			ent.queue_free()
+			_fx3d.spawn_hit_spark(pos, Color(0.32, 0.96, 1.0))
+		return
 	if ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
+		ent.is_destroyed = true
 		ent.queue_free()
 	_fx3d.spawn_meteor_explosion(pos, rad, Color(1.0, 0.35, 0.45), true)
 	_damage_glider_shield(pos)
@@ -1756,6 +1774,13 @@ func _enter_menu_state() -> void:
 	_refresh_menu_ui()
 
 
+func _spawn_wave_boss() -> void:
+	_active_boss = _director.spawn_boss_3d(_entities_root, _wave, _base_forward_speed)
+	_boss_bar_trail_val = 100.0
+	_audio.play_boss_warning()
+	_show_banner("ВНИМАНИЕ! В СЕКТОРЕ " + _active_boss.boss_title + "!", Color(1.0, 0.35, 0.55), 3.4)
+
+
 func _start_new_run() -> void:
 	_finish_boot_loader_immediately()
 	_audio.play_ui_click()
@@ -1814,7 +1839,10 @@ func _start_new_run() -> void:
 	_close_all_modals()
 	_hud_root.visible = true
 
-	_show_banner(_env3d.get_current_sector_name() + " — ПОЛЁТ НАЧАТ!", Color(0.32, 0.96, 1.0), 2.8)
+	if _wave % 3 == 0:
+		_spawn_wave_boss()
+	else:
+		_show_banner(_env3d.get_current_sector_name() + " — ПОЛЁТ НАЧАТ!", Color(0.32, 0.96, 1.0), 2.8)
 	_update_hud_ui()
 
 
@@ -2075,13 +2103,15 @@ func _apply_hud_safe_margins() -> void:
 
 
 func _relayout_modal_cards() -> void:
+	var max_avail_h: float = maxf(320.0, _view_h - _safe_top_vp - _safe_bot_vp - 24.0)
+	var safe_center_y: float = _safe_top_vp + (_view_h - _safe_top_vp - _safe_bot_vp) * 0.5
 	for item: Dictionary in _modal_cards:
 		var card := item.get("card") as Control
 		var mx: float = float(item.get("margin_x", 22.0))
-		var ch: float = float(item.get("card_h", 500.0))
+		var ch: float = minf(float(item.get("card_h", 500.0)), max_avail_h)
 		if card != null and is_instance_valid(card):
 			card.size = Vector2(_view_w - mx * 2.0, ch)
-			card.position = Vector2(mx, (_view_h - card.size.y) * 0.5)
+			card.position = Vector2(mx, safe_center_y - ch * 0.5)
 
 
 func _build_hud_ui() -> void:
@@ -2611,7 +2641,7 @@ func _build_gameover_overlay() -> void:
 		VIEW_W,
 		VIEW_H,
 		26.0,
-		500.0,
+		545.0,
 		Color(0.04, 0.05, 0.14, 0.95),
 		Color(1.0, 0.36, 0.54, 0.90)
 	)

@@ -36,15 +36,16 @@ func update_spawning(
 	forward_speed: float,
 	is_assault_mode: bool,
 	is_tunnel_mode: bool,
-	has_active_black_hole: bool
+	has_active_black_hole: bool,
+	has_active_boss: bool = false
 ) -> void:
 	if is_tunnel_mode:
 		_update_tunnel_spawns(delta, entities_root, forward_speed)
 		return
 
-	# Умный потолок плотности потока на высоких волнах (без непроходимой стены камней и просадок FPS!)
+	# Умный потолок плотности потока на высоких волнах (при битве с Боссом поток разрежен, чтобы не мешать дуэли)
 	var raw_intensity: float = (1.28 if is_assault_mode else 1.0) * (1.0 + float(wave_num - 1) * 0.075)
-	var meteor_intensity: float = clampf(raw_intensity, 1.0, 2.45)
+	var meteor_intensity: float = clampf(raw_intensity, 1.0, 2.45) * (0.42 if has_active_boss else 1.0)
 	var pattern_intensity: float = clampf(raw_intensity, 1.0, 1.85)
 
 	# 1. Одиночные и парные 3D-метеориты и элитные корабли
@@ -52,31 +53,32 @@ func update_spawning(
 	if _meteor_timer <= 0.0:
 		_meteor_timer = randf_range(0.34, 0.64)
 		_spawn_random_meteor(entities_root, wave_num, forward_speed)
-		if randf() < 0.38:
+		if not has_active_boss and randf() < 0.38:
 			_spawn_random_meteor(entities_root, wave_num, forward_speed, SPAWN_Z - randf_range(8.0, 16.0))
 
-	# 2. Фигурные 3D-паттерны (кольцо астероидов, диагональная гряда, плазменная ловушка, звено 3D-перехватчиков)
-	_pattern_timer -= delta
-	if _pattern_timer <= 0.0:
-		_pattern_timer = randf_range(5.2, 7.8) / pattern_intensity
-		var pat: int = randi() % 4
-		if pat == 0:
-			_spawn_meteor_ring_gate(entities_root, wave_num, forward_speed)
-		elif pat == 1:
-			_spawn_diagonal_asteroid_wall(entities_root, wave_num, forward_speed)
-		elif pat == 2:
-			_spawn_plasma_cluster(entities_root, wave_num, forward_speed)
-		else:
-			_spawn_interceptor_squadron(entities_root, wave_num, forward_speed)
+	# 2. Фигурные 3D-паттерны (на паузе во время дуэли с 3D-Боссом)
+	if not has_active_boss:
+		_pattern_timer -= delta
+		if _pattern_timer <= 0.0:
+			_pattern_timer = randf_range(5.2, 7.8) / pattern_intensity
+			var pat: int = randi() % 4
+			if pat == 0:
+				_spawn_meteor_ring_gate(entities_root, wave_num, forward_speed)
+			elif pat == 1:
+				_spawn_diagonal_asteroid_wall(entities_root, wave_num, forward_speed)
+			elif pat == 2:
+				_spawn_plasma_cluster(entities_root, wave_num, forward_speed)
+			else:
+				_spawn_interceptor_squadron(entities_root, wave_num, forward_speed)
 
-	# 3. Энергетические сферы и капсулы вооружения
+	# 3. Энергетические сферы и капсулы вооружения (продолжают выпадать и в бою с Боссом!)
 	_orb_timer -= delta
 	if _orb_timer <= 0.0:
 		_orb_timer = randf_range(1.65, 2.65)
 		_spawn_random_pickup(entities_root, forward_speed)
 
-	# 4. Портал 3D Чёрной дыры (ведущий в 3D Гипер-туннель!)
-	if not has_active_black_hole:
+	# 4. Портал 3D Чёрной дыры (не спавнится во время боя с Боссом — Чёрная дыра открывается как награда за победу!)
+	if not has_active_black_hole and not has_active_boss:
 		_black_hole_timer -= delta
 		if _black_hole_timer <= 0.0:
 			_black_hole_timer = randf_range(24.0, 32.0)
