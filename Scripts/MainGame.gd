@@ -63,8 +63,11 @@ var _stat_grazes: int = 0
 var _stat_deflects: int = 0
 var _max_combo_reached: int = 1
 var _boost_fov_kick: float = 0.0
+var _combo_pop_timer: float = 0.0
 var _bar_boss_trail: ProgressBar
 var _boss_bar_trail_val: float = 100.0
+var _bar_roll_cd: ProgressBar
+var _hud_c_roll_pct: int = -1
 
 var _base_forward_speed: float = 42.0
 var _hyper_charge: float = 0.0 # 0.0 .. 100.0
@@ -262,9 +265,12 @@ func _get_active_entities() -> Array[Node]:
 
 
 func _increment_combo(step: int = 1) -> void:
+	var prev_c: int = _combo
 	_combo = mini(_combo + step, 8)
 	_max_combo_reached = maxi(_max_combo_reached, _combo)
 	_combo_timer = 4.5
+	if _combo > prev_c or _combo == 8:
+		_combo_pop_timer = 0.16
 
 
 func _bank_uncommitted_credits() -> void:
@@ -559,6 +565,32 @@ func _process(delta: float) -> void:
 			var esb := _edge_flash_panel.get_theme_stylebox("panel") as StyleBoxFlat
 			if esb != null:
 				esb.border_color = Color(_edge_flash_color.r, _edge_flash_color.g, _edge_flash_color.b, _edge_flash_alpha)
+	elif _state == GameState.PLAYING and _shields == 0 and _hyper_timer <= 0.0 and _tunnel_timer <= 0.0:
+		# Мягкая пульсация красной рамки по краю экрана, когда щиты на 0 (корпус без защиты!)
+		if _edge_flash_panel != null:
+			_edge_flash_panel.visible = true
+			var esb_low := _edge_flash_panel.get_theme_stylebox("panel") as StyleBoxFlat
+			if esb_low != null:
+				var pulse_low: float = 0.16 + 0.18 * (0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.0055))
+				esb_low.border_color = Color(1.0, 0.18, 0.30, pulse_low)
+	elif _edge_flash_panel != null and _edge_flash_panel.visible:
+		_edge_flash_panel.visible = false
+
+	# Упругий scale-импульс счётчика КОМБО при повышении множителя
+	if _combo_pop_timer > 0.0 and _lbl_combo != null:
+		_combo_pop_timer = maxf(0.0, _combo_pop_timer - dt)
+		_lbl_combo.pivot_offset = _lbl_combo.size * 0.5
+		var pop_s: float = 1.0 + sin((_combo_pop_timer / 0.16) * PI) * 0.24
+		_lbl_combo.scale = Vector2(pop_s, pop_s)
+	elif _lbl_combo != null and _lbl_combo.scale != Vector2.ONE:
+		_lbl_combo.scale = Vector2.ONE
+
+	# Мягкое неоновое дыхание кнопки готового Гипер-Ядра (100% заряда)
+	if _state == GameState.PLAYING and _btn_hyper != null and _hyper_charge >= 100.0 and _hyper_timer <= 0.0 and _tunnel_timer <= 0.0:
+		var hb: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.0065)
+		var hsb := _btn_hyper.get_theme_stylebox("normal") as StyleBoxFlat
+		if hsb != null:
+			hsb.border_color = Color(0.32, 0.98, 0.80, 0.92).lerp(Color(0.92, 1.0, 1.0, 1.0), hb)
 
 	_update_floating_labels(dt)
 	_update_boot_loader(dt)
@@ -1141,11 +1173,18 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 
 	if is_boss:
 		_audio.play_boss_explode()
+		# Каскадная тройная вспышка взрыва Босса + эпичный микро-хитстоп + вибрация
+		_fx3d.spawn_meteor_explosion(pos + Vector3(-2.8, 0.6, 0.0), rad * 0.65, exp_col, true)
+		_fx3d.spawn_meteor_explosion(pos + Vector3(2.8, -0.5, 0.0), rad * 0.65, exp_col, true)
+		Engine.time_scale = 0.35
+		_slowmo_timer = 0.11
+		if _config.vibration_enabled and DisplayServer.get_name() != "headless":
+			Input.vibrate_handheld(130)
 		var gold_drop_cnt: int = mini(3 + (ent.boss_tier - 1), 7)
 		_spawn_crystal_burst(pos, gold_drop_cnt, 3)
 		_spawn_crystal_burst(pos, 4 + mini(_wave / 3, 4), 1)
-		_cam_shake = 1.1
-		_trigger_screen_flash(Color(1.0, 0.32, 0.55), 0.48)
+		_cam_shake = 1.25
+		_trigger_screen_flash(exp_col, 0.50)
 		_show_banner(ent.boss_title + " УНИЧТОЖЕН! ОТКРЫТА 3D ЧЁРНАЯ ДЫРА!", Color(1.0, 0.88, 0.30), 3.4)
 		# Очищаем вражеские снаряды и открываем портал 3D Чёрной дыры прямо по курсу!
 		_clear_enemy_projectiles(false)
@@ -1746,6 +1785,7 @@ func _start_new_run() -> void:
 	_stat_deflects = 0
 	_max_combo_reached = 1
 	_boost_fov_kick = 0.0
+	_combo_pop_timer = 0.0
 	_boss_bar_trail_val = 100.0
 	_hyper_charge = 0.0
 	_hyper_timer = 0.0
@@ -2106,6 +2146,18 @@ func _build_hud_ui() -> void:
 	_lbl_combo = UiBuilder.create_label("КОМБО x1", 13, Color(1.0, 0.84, 0.28), HORIZONTAL_ALIGNMENT_CENTER)
 	mid_vbox.add_child(_lbl_combo)
 
+	# Компактный неоновый микро-индикатор готовности 360°-Бочки (бирюза = готова, золото = откат)
+	_bar_roll_cd = UiBuilder.create_neon_progress_bar(
+		4.0,
+		Color(0.02, 0.07, 0.14, 0.88),
+		Color(0.0, 0.0, 0.0, 0.0),
+		Color(0.24, 0.96, 1.0, 0.90),
+		2,
+		0
+	)
+	_bar_roll_cd.value = 100.0
+	mid_vbox.add_child(_bar_roll_cd)
+
 	var btn_pause := UiBuilder.create_neon_button(
 		"II",
 		Vector2(44.0, 44.0),
@@ -2247,6 +2299,7 @@ func _reset_hud_cache() -> void:
 	_hud_c_hyper_val = -1
 	_hud_c_boss_pct = -1
 	_hud_c_boss_rage = -1
+	_hud_c_roll_pct = -1
 	_hud_c_slot_val = [-99, -99, -99, -99]
 
 
@@ -2279,6 +2332,18 @@ func _update_hud_ui() -> void:
 	if _lbl_graze_progress != null and _graze_shield_progress != _hud_c_graze:
 		_hud_c_graze = _graze_shield_progress
 		_lbl_graze_progress.text = " • ГРАНЬ %d/5" % _graze_shield_progress
+
+	if _bar_roll_cd != null and _glider != null:
+		var roll_pct: int = int(round(_glider.get_barrel_roll_ready_ratio() * 100.0))
+		if roll_pct != _hud_c_roll_pct:
+			var was_ready: bool = _hud_c_roll_pct >= 100
+			_hud_c_roll_pct = roll_pct
+			_bar_roll_cd.value = float(roll_pct)
+			var is_ready: bool = roll_pct >= 100
+			if is_ready != was_ready or roll_pct == 0:
+				var fill_sb := _bar_roll_cd.get_theme_stylebox("fill") as StyleBoxFlat
+				if fill_sb != null:
+					fill_sb.bg_color = Color(0.24, 0.96, 1.0, 0.90) if is_ready else Color(1.0, 0.78, 0.24, 0.90)
 
 	var sec_mode: int = 2 if _tunnel_timer > 0.0 else (1 if _hyper_timer > 0.0 else (3 if _get_active_special_weapons_count() >= 3 else 0))
 	var sec_tenths: int = int(round((_tunnel_timer if sec_mode == 2 else _hyper_timer) * 10.0))
@@ -2406,7 +2471,8 @@ func _build_menu_overlay() -> void:
 	_lbl_menu_records = UiBuilder.create_label("", 15, Color(0.28, 1.0, 0.78), HORIZONTAL_ALIGNMENT_CENTER)
 	vbox.add_child(_lbl_menu_records)
 
-	_lbl_menu_credits = UiBuilder.create_label("", 15, Color(1.0, 0.86, 0.32), HORIZONTAL_ALIGNMENT_CENTER)
+	_lbl_menu_credits = UiBuilder.create_label("", 14, Color(1.0, 0.86, 0.32), HORIZONTAL_ALIGNMENT_CENTER)
+	_lbl_menu_credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_lbl_menu_credits)
 
 	# Переключатель режима (Космо-Рейд 3D / Гипер-Штурм 3D)
@@ -2489,7 +2555,10 @@ func _refresh_menu_ui() -> void:
 	var best_w: int = _config.get_best_wave(_is_assault_mode)
 	var saved_w: int = _config.get_saved_wave(_is_assault_mode)
 	_lbl_menu_records.text = "РЕКОРД: %d ОЧКОВ • ЛУЧШАЯ ВОЛНА: %d" % [rec, best_w]
-	_lbl_menu_credits.text = "КВАНТОВЫЕ КРИСТАЛЛЫ: %d КР" % _config.quantum_crystals
+	var hull_idx: int = clampi(_config.selected_hull, 0, GameConfig.HULL_DEFS.size() - 1)
+	var hull_name: String = String(GameConfig.HULL_DEFS[hull_idx]["name"])
+	var oc_tag: String = " • ОВЕРКЛОК УР.%d" % _config.upg_overclock if _config.upg_overclock > 0 else ""
+	_lbl_menu_credits.text = "КРИСТАЛЛЫ: %d КР • %s%s" % [_config.quantum_crystals, hull_name, oc_tag]
 	_lbl_start_wave.text = "СТАРТ С ВОЛНЫ: %d / %d" % [saved_w, best_w]
 
 	if not _is_assault_mode:

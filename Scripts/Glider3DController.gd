@@ -47,6 +47,7 @@ const BARREL_ROLL_COOLDOWN: float = 1.30
 var _barrel_roll_timer: float = 0.0
 var _barrel_roll_cd: float = 0.0
 var _barrel_roll_dir: float = 1.0
+var _roll_ready_flash: float = 0.0
 
 var _reticle_near: MeshInstance3D
 var _reticle_far: MeshInstance3D
@@ -474,6 +475,7 @@ func reset_glider() -> void:
 	_damage_invuln_timer = 0.0
 	_barrel_roll_timer = 0.0
 	_barrel_roll_cd = 0.0
+	_roll_ready_flash = 0.0
 	hide_quantum_laser()
 
 
@@ -490,6 +492,11 @@ func trigger_barrel_roll(dir_sign: float = 1.0) -> bool:
 
 func is_barrel_rolling() -> bool:
 	return _barrel_roll_timer > 0.0
+
+
+func get_barrel_roll_ready_ratio() -> float:
+	var max_cd: float = maxf(0.1, BARREL_ROLL_COOLDOWN * _barrel_roll_cd_mult)
+	return clampf(1.0 - (_barrel_roll_cd / max_cd), 0.0, 1.0)
 
 
 func set_drones_active(active: bool) -> void:
@@ -601,6 +608,10 @@ func update_glider(
 		_shield_flash = maxf(0.0, _shield_flash - delta * 2.4)
 	if _barrel_roll_cd > 0.0:
 		_barrel_roll_cd = maxf(0.0, _barrel_roll_cd - delta)
+		if _barrel_roll_cd <= 0.0:
+			_roll_ready_flash = 1.0
+	if _roll_ready_flash > 0.0:
+		_roll_ready_flash = maxf(0.0, _roll_ready_flash - delta * 3.8)
 	if _barrel_roll_timer > 0.0:
 		_barrel_roll_timer = maxf(0.0, _barrel_roll_timer - delta)
 
@@ -673,7 +684,7 @@ func update_glider(
 		elif is_overdrive:
 			_wing_strip_mat.albedo_color = Color(1.0, 0.85, 0.24)
 		else:
-			_wing_strip_mat.albedo_color = _hull_neon_color
+			_wing_strip_mat.albedo_color = _hull_neon_color.lerp(Color.WHITE, _roll_ready_flash * 0.72)
 
 	# Обновляем френелевский купол 3D Грави-Щита (вспыхивает контурной волной при ударе, сборе щита или в Гипер-режиме)
 	if _shield_dome != null and _shield_shader_mat != null:
