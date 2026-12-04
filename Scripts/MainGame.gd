@@ -257,6 +257,16 @@ func _scale_score(raw_pts: int) -> int:
 	return int(round(float(raw_pts) * _config.get_overclock_score_multiplier()))
 
 
+func _get_active_entities() -> Array[Node]:
+	return _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+
+
+func _increment_combo(step: int = 1) -> void:
+	_combo = mini(_combo + step, 8)
+	_max_combo_reached = maxi(_max_combo_reached, _combo)
+	_combo_timer = 4.5
+
+
 func _bank_uncommitted_credits() -> void:
 	if _config == null:
 		return
@@ -956,7 +966,7 @@ func _find_best_meteor_target(max_dist_z: float, max_xy_offset: float) -> SpaceE
 	var best_score: float = 999999.0
 	var g_pos: Vector3 = _glider.global_position
 
-	var entities_src: Array[Node] = _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
 		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
@@ -981,7 +991,7 @@ func _find_chain_laser_target(primary: SpaceEntity3D, max_chain_dist: float) -> 
 	var best: SpaceEntity3D = null
 	var best_d: float = max_chain_dist
 	var p_pos: Vector3 = primary.global_position
-	var entities_src: Array[Node] = _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
 		if ent == null or ent == primary or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
@@ -996,7 +1006,7 @@ func _find_chain_laser_target(primary: SpaceEntity3D, max_chain_dist: float) -> 
 func _update_projectiles_3d(delta: float) -> void:
 	var g_pos: Vector3 = _glider.global_position
 	var is_warp_invuln: bool = (_hyper_timer > 0.0 or _tunnel_timer > 0.0)
-	var entities_list: Array[Node] = _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+	var entities_list: Array[Node] = _get_active_entities()
 
 	var i: int = _active_projectiles.size() - 1
 	while i >= 0:
@@ -1080,7 +1090,7 @@ func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
 func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: Color) -> void:
 	_fx3d.spawn_meteor_explosion(center, radius * 0.35, col, true)
 	var r_sq: float = radius * radius
-	for e_child: Node in _entities_root.get_children():
+	for e_child: Node in _get_active_entities():
 		var ent := e_child as SpaceEntity3D
 		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
@@ -1151,7 +1161,7 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 		# Цепная детонация соседних метеоритов и врагов!
 		var blast_r: float = (8.5 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 6.8) * _config.get_hull_blast_radius_mult()
 		var blast_dmg: float = 95.0 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 70.0
-		for other_node: Node in _entities_root.get_children():
+		for other_node: Node in _get_active_entities():
 			var other := other_node as SpaceEntity3D
 			if other != null and other != ent and other.is_hostile() and not other.is_destroyed and not other.is_queued_for_deletion():
 				if pos.distance_to(other.global_position) <= blast_r:
@@ -1206,7 +1216,7 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 	var glider_hit_r: float = 1.35
 	var graze_r: float = 3.25
 
-	var entities_src: Array[Node] = _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
 		if ent == null or ent.is_queued_for_deletion():
@@ -1233,9 +1243,7 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 		# 1b. Кольцо ускорения
 		if ent.kind == SpaceEntity3D.Kind.BOOST_RING_3D:
 			if absf(ent.position.z - g_pos.z) < 2.2 and Vector2(ent.position.x - g_pos.x, ent.position.y - g_pos.y).length() <= ent.radius + 0.85:
-				_combo = mini(_combo + 1, 8)
-				_max_combo_reached = maxi(_max_combo_reached, _combo)
-				_combo_timer = 4.5
+				_increment_combo()
 				var ring_pts: int = _scale_score(180 * _combo)
 				_score += ring_pts
 				_award_crystals(1, false)
@@ -1273,10 +1281,8 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 
 func _trigger_graze_bonus(threat_pos: Vector3) -> void:
 	var g_pos: Vector3 = _glider.global_position
-	_combo = mini(_combo + 1, 8)
-	_max_combo_reached = maxi(_max_combo_reached, _combo)
+	_increment_combo()
 	_stat_grazes += 1
-	_combo_timer = 4.5
 	var graze_pts: int = _scale_score(45 * _combo)
 	_score += graze_pts
 	_add_hyper_charge(5.5)
@@ -1345,7 +1351,7 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 				# Чередует выпуск звена 3D-дронов-перехватчиков (до 4 активных) и парные залпы турелей
 				var spawn_cadence: int = 2 if ent.boss_enraged else 3
 				var active_minions: int = 0
-				for n: Node in _entities_root.get_children():
+				for n: Node in _get_active_entities():
 					var se := n as SpaceEntity3D
 					if se != null and se.kind == SpaceEntity3D.Kind.ENEMY_INTERCEPTOR and not se.is_destroyed and not se.is_queued_for_deletion():
 						active_minions += 1
@@ -1407,9 +1413,7 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 
 	match ent.kind:
 		SpaceEntity3D.Kind.ORB_ENERGY:
-			_combo = mini(_combo + 1, 8)
-			_max_combo_reached = maxi(_max_combo_reached, _combo)
-			_combo_timer = 4.5
+			_increment_combo()
 			var pts: int = _scale_score(85 * _combo)
 			_score += pts
 			_add_hyper_charge(9.0)
@@ -1512,7 +1516,7 @@ func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 
 	# Расчищаем текущие метеориты, вражеские корабли и вражеские снаряды при входе в Чёрную дыру
 	_clear_enemy_projectiles(true)
-	var entities_src: Array[Node] = _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
 		if ent != null and ent.is_hostile() and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
@@ -1552,7 +1556,7 @@ func _try_activate_hyper_core() -> void:
 
 
 func _has_active_black_hole() -> bool:
-	var entities_src: Array[Node] = _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
+	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
 		if ent != null and ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL:
@@ -1645,20 +1649,29 @@ func _release_floating_label(lbl: Label) -> void:
 		_free_floating_labels.append(lbl)
 
 
+func _release_floating_label_at(idx: int) -> void:
+	var item: Dictionary = _floating_labels[idx]
+	var lbl := item.get("label") as Label
+	_release_floating_label(lbl)
+	var last_idx: int = _floating_labels.size() - 1
+	if idx != last_idx:
+		_floating_labels[idx] = _floating_labels[last_idx]
+	_floating_labels.resize(last_idx)
+
+
 func _update_floating_labels(delta: float) -> void:
 	var i: int = _floating_labels.size() - 1
 	while i >= 0:
 		var item: Dictionary = _floating_labels[i]
 		var lbl := item.get("label") as Label
 		if not is_instance_valid(lbl):
-			_floating_labels.remove_at(i)
+			_release_floating_label_at(i)
 			i -= 1
 			continue
 		var age: float = float(item["age"]) + delta
 		var dur: float = float(item["duration"])
 		if age >= dur:
-			_release_floating_label(lbl)
-			_floating_labels.remove_at(i)
+			_release_floating_label_at(i)
 			i -= 1
 			continue
 		item["age"] = age
@@ -2580,15 +2593,7 @@ func _build_hangar_overlay() -> void:
 	_lbl_hangar_credits = UiBuilder.create_label("КРИСТАЛЛЫ: 25 КР", 17, Color(1.0, 0.86, 0.30), HORIZONTAL_ALIGNMENT_CENTER)
 	card_vbox.add_child(_lbl_hangar_credits)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	card_vbox.add_child(scroll)
-
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 8)
-	scroll.add_child(vbox)
+	var vbox: VBoxContainer = UiBuilder.create_vertical_scroll_box(card_vbox, 8)
 
 	var upg_defs: Array[Dictionary] = [
 		{"key": "wave_shield", "title": "3D ГРАВИ-ЩИТ", "desc": "До 5 щитов (+1 с Титаном) + ударная волна"},
@@ -2838,14 +2843,7 @@ func _build_settings_overlay() -> void:
 
 	card_vbox.add_child(UiBuilder.create_label("НАСТРОЙКИ 3D И АУДИО", 22, Color(0.38, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3))
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	card_vbox.add_child(scroll)
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 8)
-	scroll.add_child(vbox)
+	var vbox: VBoxContainer = UiBuilder.create_vertical_scroll_box(card_vbox, 8)
 	# 1. Громкость музыки
 	var row_mus: Dictionary = UiBuilder.create_slider_row(
 		vbox,

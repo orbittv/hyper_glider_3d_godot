@@ -8,6 +8,14 @@ extends Node3D
 
 const MAX_ACTIVE_EFFECTS: int = 84
 
+enum FxType {
+	SPHERE_EXPAND,
+	DEBRIS,
+	ARC_FADE,
+	WAKE_RING,
+	WING_TRAIL
+}
+
 var _effects: Array[Dictionary] = []
 var _free_nodes: Array[MeshInstance3D] = []
 
@@ -55,7 +63,8 @@ static func _ensure_meshes() -> void:
 		Color(0.32, 0.88, 1.0),
 		Color(0.22, 1.0, 0.55),
 		Color(1.0, 0.72, 0.18),
-		Color(1.0, 0.35, 0.48)
+		Color(1.0, 0.35, 0.48),
+		Color(0.84, 0.30, 1.0)
 	]
 	for tint: Color in shard_tints:
 		var sm := StandardMaterial3D.new()
@@ -68,6 +77,8 @@ static func _ensure_meshes() -> void:
 static func _pick_shard_material(col: Color) -> StandardMaterial3D:
 	if _shard_materials.is_empty():
 		return null
+	if col.r > 0.65 and col.b > 0.75 and col.g < 0.50:
+		return _shard_materials[4] # Аметистово-фиолетовый (Фантом / Чёрная дыра)
 	if col.g > 0.85 and col.r < 0.45 and col.b < 0.70:
 		return _shard_materials[1] # Зелёная плазма
 	if col.r > 0.85 and col.g > 0.55:
@@ -115,12 +126,19 @@ func _release_fx_node(node: Node3D) -> void:
 		_free_nodes.append(mi)
 
 
+func _release_effect_at(idx: int) -> void:
+	var fx: Dictionary = _effects[idx]
+	var node := fx.get("node") as Node3D
+	_release_fx_node(node)
+	var last_idx: int = _effects.size() - 1
+	if idx != last_idx:
+		_effects[idx] = _effects[last_idx]
+	_effects.resize(last_idx)
+
+
 func _trim_excess_effects() -> void:
 	while _effects.size() >= MAX_ACTIVE_EFFECTS:
-		var oldest: Dictionary = _effects[0]
-		var node := oldest.get("node") as Node3D
-		_release_fx_node(node)
-		_effects.remove_at(0)
+		_release_effect_at(0)
 
 
 func clear_all() -> void:
@@ -153,7 +171,7 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 	flash_inst.scale = Vector3.ONE * start_s
 
 	_effects.append({
-		"type": "sphere_expand",
+		"type": FxType.SPHERE_EXPAND,
 		"node": flash_inst,
 		"mat": flash_mat,
 		"color": glow_col,
@@ -173,7 +191,7 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 	ring_inst.scale = Vector3.ONE * (base_radius * 0.4)
 
 	_effects.append({
-		"type": "sphere_expand",
+		"type": FxType.SPHERE_EXPAND,
 		"node": ring_inst,
 		"mat": ring_mat,
 		"color": glow_col,
@@ -201,7 +219,7 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 		var speed: float = randf_range(14.0, 30.0)
 
 		_effects.append({
-			"type": "debris",
+			"type": FxType.DEBRIS,
 			"node": shard,
 			"vel": dir * speed,
 			"rot": Vector3(randf_range(-6.0, 6.0), randf_range(-6.0, 6.0), randf_range(-6.0, 6.0)),
@@ -221,7 +239,7 @@ func spawn_hit_spark(world_pos: Vector3, col: Color) -> void:
 	spark.scale = Vector3.ONE * 0.22
 
 	_effects.append({
-		"type": "sphere_expand",
+		"type": FxType.SPHERE_EXPAND,
 		"node": spark,
 		"mat": mat,
 		"color": col,
@@ -266,7 +284,7 @@ func spawn_graze_arc(from_pos: Vector3, to_pos: Vector3, col: Color = Color(0.28
 	orient_cylinder_between(arc, from_pos, to_pos, 1.0, 0.2)
 
 	_effects.append({
-		"type": "arc_fade",
+		"type": FxType.ARC_FADE,
 		"node": arc,
 		"mat": mat,
 		"color": col,
@@ -287,7 +305,7 @@ func spawn_engine_wake_ring(world_pos: Vector3, col: Color) -> void:
 	wake.scale = Vector3.ONE * 0.42
 
 	_effects.append({
-		"type": "wake_ring",
+		"type": FxType.WAKE_RING,
 		"node": wake,
 		"mat": mat,
 		"color": col,
@@ -311,7 +329,7 @@ func spawn_wingtip_trail_segment(from_pos: Vector3, to_pos: Vector3, col: Color)
 	orient_cylinder_between(seg, from_pos, to_pos, 0.26, 0.05)
 
 	_effects.append({
-		"type": "wing_trail",
+		"type": FxType.WING_TRAIL,
 		"node": seg,
 		"mat": mat,
 		"color": col,
@@ -326,54 +344,54 @@ func update_effects(delta: float) -> void:
 		var fx: Dictionary = _effects[i]
 		var node := fx.get("node") as Node3D
 		if not is_instance_valid(node):
-			_effects.remove_at(i)
+			_release_effect_at(i)
 			i -= 1
 			continue
 
 		var age: float = float(fx["age"]) + delta
 		var dur: float = float(fx["duration"])
 		if age >= dur:
-			_release_fx_node(node)
-			_effects.remove_at(i)
+			_release_effect_at(i)
 			i -= 1
 			continue
 
 		fx["age"] = age
 		var t: float = clampf(age / dur, 0.0, 1.0)
-		var fx_type: String = String(fx["type"])
+		var fx_type: int = int(fx["type"])
 
-		if fx_type == "sphere_expand":
-			var s: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), 1.0 - pow(1.0 - t, 2.0))
-			node.scale = Vector3.ONE * s
-			var mat := fx.get("mat") as StandardMaterial3D
-			if mat != null:
-				var c: Color = fx["color"]
-				mat.albedo_color = Color(c.r, c.g, c.b, (1.0 - t) * 0.65)
-		elif fx_type == "debris":
-			var vel: Vector3 = fx["vel"]
-			var rot: Vector3 = fx["rot"]
-			node.position += vel * delta
-			node.rotation += rot * delta
-			var s_deb: float = float(fx["start_scale"]) * (1.0 - t * 0.85)
-			node.scale = Vector3.ONE * maxf(0.02, s_deb)
-		elif fx_type == "arc_fade":
-			var mat_a := fx.get("mat") as StandardMaterial3D
-			if mat_a != null:
-				var ca: Color = fx["color"]
-				mat_a.albedo_color = Color(ca.r, ca.g, ca.b, (1.0 - t) * 0.92)
-		elif fx_type == "wake_ring":
-			node.position.z += 26.0 * delta
-			var sw: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), t)
-			node.scale = Vector3.ONE * sw
-			var mat_w := fx.get("mat") as StandardMaterial3D
-			if mat_w != null:
-				var cw: Color = fx["color"]
-				mat_w.albedo_color = Color(cw.r, cw.g, cw.b, (1.0 - t) * 0.45)
-		elif fx_type == "wing_trail":
-			node.position.z += 24.0 * delta
-			var mat_wt := fx.get("mat") as StandardMaterial3D
-			if mat_wt != null:
-				var cwt: Color = fx["color"]
-				mat_wt.albedo_color = Color(cwt.r, cwt.g, cwt.b, (1.0 - t) * 0.55)
+		match fx_type:
+			FxType.SPHERE_EXPAND:
+				var s: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), 1.0 - pow(1.0 - t, 2.0))
+				node.scale = Vector3.ONE * s
+				var mat := fx.get("mat") as StandardMaterial3D
+				if mat != null:
+					var c: Color = fx["color"]
+					mat.albedo_color = Color(c.r, c.g, c.b, (1.0 - t) * 0.65)
+			FxType.DEBRIS:
+				var vel: Vector3 = fx["vel"]
+				var rot: Vector3 = fx["rot"]
+				node.position += vel * delta
+				node.rotation += rot * delta
+				var s_deb: float = float(fx["start_scale"]) * (1.0 - t * 0.85)
+				node.scale = Vector3.ONE * maxf(0.02, s_deb)
+			FxType.ARC_FADE:
+				var mat_a := fx.get("mat") as StandardMaterial3D
+				if mat_a != null:
+					var ca: Color = fx["color"]
+					mat_a.albedo_color = Color(ca.r, ca.g, ca.b, (1.0 - t) * 0.92)
+			FxType.WAKE_RING:
+				node.position.z += 26.0 * delta
+				var sw: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), t)
+				node.scale = Vector3.ONE * sw
+				var mat_w := fx.get("mat") as StandardMaterial3D
+				if mat_w != null:
+					var cw: Color = fx["color"]
+					mat_w.albedo_color = Color(cw.r, cw.g, cw.b, (1.0 - t) * 0.45)
+			FxType.WING_TRAIL:
+				node.position.z += 24.0 * delta
+				var mat_wt := fx.get("mat") as StandardMaterial3D
+				if mat_wt != null:
+					var cwt: Color = fx["color"]
+					mat_wt.albedo_color = Color(cwt.r, cwt.g, cwt.b, (1.0 - t) * 0.55)
 
 		i -= 1

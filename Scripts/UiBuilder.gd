@@ -104,10 +104,22 @@ static func create_primary_button(text: String, height: float = 60.0, font_size:
 	)
 
 
-## Акцентная главная кнопка «ВЗЛЁТ В 3D-КОСМОС»:
+## Акцентная главная кнопка «В ПОЛЁТ!»:
 ## - Насыщенный неоновый градиент (бирюзово-изумрудный -> яркий циан) + мягкое внешнее свечение
 ## - Диагональный световой луч + перелив букв слева направо раз в 2.4 сек с паузой
 ## - Дыхание свечения рамки и лёгкий пружинный отклик при нажатии
+static func _begin_button_scale_tween(btn: Button, trans: Tween.TransitionType) -> Tween:
+	btn.pivot_offset = btn.size * 0.5
+	if btn.has_meta("press_tween"):
+		var old_tw := btn.get_meta("press_tween") as Tween
+		if old_tw != null and old_tw.is_valid():
+			old_tw.kill()
+	var tw := btn.create_tween()
+	btn.set_meta("press_tween", tw)
+	tw.set_trans(trans).set_ease(Tween.EASE_OUT)
+	return tw
+
+
 static func create_launch_hero_button(text: String, height: float = 64.0, font_size: int = 22) -> Button:
 	var btn := Button.new()
 	btn.text = ""
@@ -173,25 +185,11 @@ static func create_launch_hero_button(text: String, height: float = 64.0, font_s
 
 	# 3. Лёгкий пружинный отклик при нажатии (с защитой от наслоения Tween при быстрых кликах)
 	btn.button_down.connect(func() -> void:
-		btn.pivot_offset = btn.size * 0.5
-		if btn.has_meta("press_tween"):
-			var old_tw := btn.get_meta("press_tween") as Tween
-			if old_tw != null and old_tw.is_valid():
-				old_tw.kill()
-		var tw := btn.create_tween()
-		btn.set_meta("press_tween", tw)
-		tw.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		var tw: Tween = _begin_button_scale_tween(btn, Tween.TRANS_QUAD)
 		tw.tween_property(btn, "scale", Vector2(0.96, 0.94), 0.06)
 	)
 	btn.button_up.connect(func() -> void:
-		btn.pivot_offset = btn.size * 0.5
-		if btn.has_meta("press_tween"):
-			var old_tw := btn.get_meta("press_tween") as Tween
-			if old_tw != null and old_tw.is_valid():
-				old_tw.kill()
-		var tw := btn.create_tween()
-		btn.set_meta("press_tween", tw)
-		tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var tw: Tween = _begin_button_scale_tween(btn, Tween.TRANS_BACK)
 		tw.tween_property(btn, "scale", Vector2(1.03, 1.04), 0.11)
 		tw.tween_property(btn, "scale", Vector2.ONE, 0.12)
 	)
@@ -315,6 +313,19 @@ static func create_modal_overlay(
 		"card": card,
 		"vbox": vbox
 	}
+
+
+static func create_vertical_scroll_box(parent_vbox: VBoxContainer, separation: int = 8) -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	parent_vbox.add_child(scroll)
+
+	var inner_vbox := VBoxContainer.new()
+	inner_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner_vbox.add_theme_constant_override("separation", separation)
+	scroll.add_child(inner_vbox)
+	return inner_vbox
 
 
 static var _slider_grabber_tex: Texture2D
