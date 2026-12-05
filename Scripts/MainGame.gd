@@ -168,6 +168,7 @@ var _shader_warmup_node: Node3D = null
 # Dirty-check кэш HUD (исключает лишнее форматирование строк и перекраску StyleBoxFlat каждый кадр)
 var _hud_c_score: int = -1
 var _hud_c_wave: int = -1
+var _hud_c_wave_boss: int = -1
 var _hud_c_combo: int = -1
 var _hud_c_crystals: int = -1
 var _hud_c_shields: int = -1
@@ -1161,15 +1162,7 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 	elif ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD:
 		exp_col = Color(1.0, 0.72, 0.18)
 	elif is_boss:
-		match ent.boss_archetype:
-			SpaceEntity3D.BossArchetype.PHANTOM_SNIPER:
-				exp_col = Color(0.84, 0.30, 1.0)
-			SpaceEntity3D.BossArchetype.SWARM_CARRIER:
-				exp_col = Color(0.24, 1.0, 0.66)
-			SpaceEntity3D.BossArchetype.OMEGA_DREADNOUGHT:
-				exp_col = Color(1.0, 0.76, 0.22)
-			_:
-				exp_col = Color(1.0, 0.28, 0.52)
+		exp_col = _get_boss_theme_color(ent.boss_archetype)
 	elif is_interceptor:
 		exp_col = Color(1.0, 0.28, 0.52)
 
@@ -1491,8 +1484,13 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 			_award_crystals(cr_val, false)
 			_score += _scale_score(60 * cr_val * _combo)
 			_audio.play_orb_pickup(true, _combo)
-			var cr_col: Color = Color(1.0, 0.88, 0.28) if cr_val > 1 else Color(0.45, 0.95, 1.0)
-			_spawn_floating_3d_text(pos, "+%d КР" % cr_val, cr_col)
+			var is_gold_cr: bool = cr_val > 1
+			var cr_col: Color = Color(1.0, 0.88, 0.28) if is_gold_cr else Color(0.45, 0.95, 1.0)
+			if is_gold_cr:
+				_fx3d.spawn_engine_wake_ring(pos, Color(1.0, 0.86, 0.24))
+				_spawn_floating_3d_text(pos, "+%d СУПЕР-КР!" % cr_val, cr_col)
+			else:
+				_spawn_floating_3d_text(pos, "+%d КР" % cr_val, cr_col)
 		SpaceEntity3D.Kind.ORB_WEAPON_PLASMA:
 			_timer_heavy_plasma = minf(38.0 * ammo_mult, _timer_heavy_plasma + 16.0 * ammo_mult)
 			_audio.play_weapon_pickup()
@@ -1780,11 +1778,32 @@ func _enter_menu_state() -> void:
 	_refresh_menu_ui()
 
 
+func _get_boss_theme_color(arch: SpaceEntity3D.BossArchetype) -> Color:
+	match arch:
+		SpaceEntity3D.BossArchetype.PHANTOM_SNIPER:
+			return Color(0.84, 0.30, 1.0)
+		SpaceEntity3D.BossArchetype.SWARM_CARRIER:
+			return Color(0.24, 1.0, 0.66)
+		SpaceEntity3D.BossArchetype.OMEGA_DREADNOUGHT:
+			return Color(1.0, 0.76, 0.22)
+		_:
+			return Color(1.0, 0.28, 0.52)
+
+
 func _spawn_wave_boss() -> void:
 	_active_boss = _director.spawn_boss_3d(_entities_root, _wave, _base_forward_speed)
 	_boss_bar_trail_val = 100.0
+	var b_col: Color = _get_boss_theme_color(_active_boss.boss_archetype)
+	if _boss_hud_panel != null:
+		UiBuilder.set_panel_border(_boss_hud_panel, Color(b_col.r, b_col.g, b_col.b, 0.92))
+	if _lbl_boss_title != null:
+		_lbl_boss_title.add_theme_color_override("font_color", b_col.lightened(0.35))
+	if _bar_boss_hp != null:
+		var fill_sb := _bar_boss_hp.get_theme_stylebox("fill") as StyleBoxFlat
+		if fill_sb != null:
+			fill_sb.bg_color = Color(b_col.r, b_col.g, b_col.b, 0.98)
 	_audio.play_boss_warning()
-	_show_banner("ВНИМАНИЕ! В СЕКТОРЕ " + _active_boss.boss_title + "!", Color(1.0, 0.35, 0.55), 3.4)
+	_show_banner("ВНИМАНИЕ! В СЕКТОРЕ " + _active_boss.boss_title + "!", b_col.lightened(0.18), 3.4)
 
 
 func _start_new_run() -> void:
@@ -2323,6 +2342,7 @@ func _build_hud_ui() -> void:
 func _reset_hud_cache() -> void:
 	_hud_c_score = -1
 	_hud_c_wave = -1
+	_hud_c_wave_boss = -1
 	_hud_c_combo = -1
 	_hud_c_crystals = -1
 	_hud_c_shields = -1
@@ -2346,9 +2366,11 @@ func _update_hud_ui() -> void:
 	if _score != _hud_c_score:
 		_hud_c_score = _score
 		_lbl_score.text = "СЧЁТ: %d" % _score
-	if _wave != _hud_c_wave:
+	var has_b_flag: int = 1 if (is_instance_valid(_active_boss) and not _active_boss.is_destroyed and not _active_boss.is_queued_for_deletion()) else 0
+	if _wave != _hud_c_wave or has_b_flag != _hud_c_wave_boss:
 		_hud_c_wave = _wave
-		_lbl_wave.text = "ВОЛНА %d" % _wave
+		_hud_c_wave_boss = has_b_flag
+		_lbl_wave.text = "ВОЛНА %d • БОСС" % _wave if has_b_flag == 1 else "ВОЛНА %d" % _wave
 	if _combo != _hud_c_combo or _run_crystals != _hud_c_crystals:
 		_hud_c_combo = _combo
 		_hud_c_crystals = _run_crystals

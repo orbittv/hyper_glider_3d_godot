@@ -662,6 +662,9 @@ func update_glider(
 		if is_hyper or is_tunnel:
 			_jet_mat.set_shader_parameter("flame_color", Color(0.25, 1.0, 0.72, 1.0))
 			_jet_mat.set_shader_parameter("tail_color", Color(0.96, 0.25, 0.92, 1.0))
+		elif is_overdrive:
+			_jet_mat.set_shader_parameter("flame_color", Color(1.0, 0.84, 0.24, 1.0))
+			_jet_mat.set_shader_parameter("tail_color", Color(1.0, 0.28, 0.86, 1.0))
 		else:
 			_jet_mat.set_shader_parameter("flame_color", _hull_flame_color)
 			_jet_mat.set_shader_parameter("tail_color", _hull_tail_color)
@@ -675,7 +678,7 @@ func update_glider(
 
 	if _engine_light != null:
 		_engine_light.light_energy = 2.2 * thrust_lvl
-		_engine_light.light_color = Color(0.32, 1.0, 0.82) if (is_hyper or is_tunnel) else _hull_neon_color
+		_engine_light.light_color = Color(0.32, 1.0, 0.82) if (is_hyper or is_tunnel) else (Color(1.0, 0.78, 0.28) if is_overdrive else _hull_neon_color)
 
 	if _muzzle_flash_energy > 0.0:
 		_muzzle_flash_energy = maxf(0.0, _muzzle_flash_energy - delta * 14.0)
@@ -727,10 +730,16 @@ func update_target_lock(has_target: bool, target_world_pos: Vector3, delta: floa
 		_reticle_far.position = _reticle_far.position.lerp(Vector3(clamped_x, clamped_y, -26.0), lerp_t)
 		var pulse_s: float = 1.0 + 0.12 * sin(_time_accum * 14.0)
 		_reticle_far.scale = Vector3.ONE * pulse_s
+		if _reticle_near != null:
+			_reticle_near.position = _reticle_near.position.lerp(Vector3(clamped_x * 0.38, clamped_y * 0.38, -14.0), lerp_t)
+			_reticle_near.scale = Vector3.ONE * (0.90 + 0.08 * sin(_time_accum * 14.0 + 1.4))
 		_reticle_mat.albedo_color = Color(0.28, 1.0, 0.58, 0.62)
 	else:
 		_reticle_far.position = _reticle_far.position.lerp(Vector3(0.0, 0.0, -28.0), lerp_t)
 		_reticle_far.scale = Vector3.ONE
+		if _reticle_near != null:
+			_reticle_near.position = _reticle_near.position.lerp(Vector3(0.0, 0.0, -14.0), lerp_t)
+			_reticle_near.scale = Vector3.ONE
 		_reticle_mat.albedo_color = Color(0.22, 0.96, 1.0, 0.38)
 
 

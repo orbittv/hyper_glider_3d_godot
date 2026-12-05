@@ -40,6 +40,7 @@ var _planets_root: Node3D
 var _giant_planet: Node3D
 var _giant_planet_mat: ShaderMaterial
 var _giant_ring_mat: StandardMaterial3D
+var _giant_ring_inst: MeshInstance3D
 var _moon_planet: Node3D
 var _moon_planet_mat: ShaderMaterial
 
@@ -385,12 +386,12 @@ func _setup_distant_planets() -> void:
 	_giant_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_giant_ring_mat.albedo_color = Color(0.24, 0.78, 1.0, 0.24)
 
-	var p_ring_inst := MeshInstance3D.new()
-	p_ring_inst.mesh = p_ring_mesh
-	p_ring_inst.material_override = _giant_ring_mat
-	p_ring_inst.rotation_degrees = Vector3(68.0, 24.0, -18.0)
-	p_ring_inst.scale = Vector3(1.0, 0.08, 1.0)
-	_giant_planet.add_child(p_ring_inst)
+	_giant_ring_inst = MeshInstance3D.new()
+	_giant_ring_inst.mesh = p_ring_mesh
+	_giant_ring_inst.material_override = _giant_ring_mat
+	_giant_ring_inst.rotation_degrees = Vector3(68.0, 24.0, -18.0)
+	_giant_ring_inst.scale = Vector3(1.0, 0.08, 1.0)
+	_giant_planet.add_child(_giant_ring_inst)
 
 	# 2. Вторая далёкая экзопланета-спутник на правом фланге
 	_moon_planet = Node3D.new()
@@ -440,7 +441,14 @@ func set_sector_palette(sector_idx: int) -> void:
 		_giant_planet_mat.set_shader_parameter("atmo_color", pal["core"])
 	if _giant_ring_mat != null:
 		var rc: Color = pal["core"]
-		_giant_ring_mat.albedo_color = Color(rc.r, rc.g, rc.b, 0.22)
+		_giant_ring_mat.albedo_color = Color(rc.r, rc.g, rc.b, 0.24)
+	# Обновляем звёздную панораму 3D-планет и наклон колец при переходе в новый сектор
+	if _giant_planet != null and _moon_planet != null:
+		var flip_x: float = -1.0 if (_sector_index % 2 == 0) else 1.0
+		_giant_planet.position = Vector3(flip_x * 34.0, 14.5 if _sector_index < 2 else -11.5, -142.0)
+		_moon_planet.position = Vector3(-flip_x * 36.0, -9.5 if _sector_index < 2 else 13.0, -168.0)
+		if _giant_ring_inst != null:
+			_giant_ring_inst.rotation_degrees = Vector3(68.0, 24.0 * flip_x, -18.0 * flip_x)
 	if _moon_planet_mat != null:
 		_moon_planet_mat.set_shader_parameter("band_color_a", Color(pal["neb_b"]).lightened(0.20))
 		_moon_planet_mat.set_shader_parameter("band_color_b", Color(pal["neb_a"]).darkened(0.15))
@@ -538,6 +546,8 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 		if _giant_planet != null:
 			_giant_planet.position.z += forward_speed * 0.14 * delta
 			_giant_planet.rotation.y += delta * 0.06
+			if _giant_ring_inst != null:
+				_giant_ring_inst.rotate_object_local(Vector3.UP, delta * 0.10)
 			if _giant_planet.position.z > 28.0:
 				_giant_planet.position = Vector3(randf_range(-38.0, -28.0), randf_range(10.0, 18.0), -185.0)
 		if _moon_planet != null:
