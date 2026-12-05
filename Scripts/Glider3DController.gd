@@ -65,6 +65,12 @@ var _time_accum: float = 0.0
 var _shield_flash: float = 0.0
 var _damage_invuln_timer: float = 0.0
 
+# Переиспользуемые кэш-массивы координат (0 аллокаций в бою)
+var _muzzle_cache: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _drone_muzzle_cache: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _empty_vec3_cache: Array[Vector3] = []
+var _wingtip_cache: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+
 
 func _ready() -> void:
 	_build_glider_3d_model()
@@ -748,10 +754,12 @@ func hide_quantum_laser() -> void:
 
 func get_muzzle_positions() -> Array[Vector3]:
 	if _hull_root == null:
-		return [global_position + Vector3(-1.0, -0.1, -1.5), global_position + Vector3(1.0, -0.1, -1.5)]
-	var left_w: Vector3 = _hull_root.to_global(Vector3(-1.05, -0.14, -1.45))
-	var right_w: Vector3 = _hull_root.to_global(Vector3(1.05, -0.14, -1.45))
-	return [left_w, right_w]
+		_muzzle_cache[0] = global_position + Vector3(-1.0, -0.1, -1.5)
+		_muzzle_cache[1] = global_position + Vector3(1.0, -0.1, -1.5)
+		return _muzzle_cache
+	_muzzle_cache[0] = _hull_root.to_global(Vector3(-1.05, -0.14, -1.45))
+	_muzzle_cache[1] = _hull_root.to_global(Vector3(1.05, -0.14, -1.45))
+	return _muzzle_cache
 
 
 func get_nose_muzzle_position() -> Vector3:
@@ -762,20 +770,17 @@ func get_nose_muzzle_position() -> Vector3:
 
 func get_drone_muzzle_positions() -> Array[Vector3]:
 	if not _drones_enabled or _drone_left == null or _drone_right == null:
-		return []
-	return [
-		_drone_left.global_position + Vector3(0.0, 0.0, -0.6),
-		_drone_right.global_position + Vector3(0.0, 0.0, -0.6)
-	]
+		return _empty_vec3_cache
+	_drone_muzzle_cache[0] = _drone_left.global_position + Vector3(0.0, 0.0, -0.6)
+	_drone_muzzle_cache[1] = _drone_right.global_position + Vector3(0.0, 0.0, -0.6)
+	return _drone_muzzle_cache
 
 
 func get_wingtip_positions() -> Array[Vector3]:
 	if _wingtip_beacon_left != null and _wingtip_beacon_right != null:
-		return [
-			_wingtip_beacon_left.global_position + Vector3(0.0, 0.0, 0.25),
-			_wingtip_beacon_right.global_position + Vector3(0.0, 0.0, 0.25)
-		]
-	return [
-		global_position + Vector3(-2.1, 0.1, 0.4),
-		global_position + Vector3(2.1, 0.1, 0.4)
-	]
+		_wingtip_cache[0] = _wingtip_beacon_left.global_position + Vector3(0.0, 0.0, 0.25)
+		_wingtip_cache[1] = _wingtip_beacon_right.global_position + Vector3(0.0, 0.0, 0.25)
+		return _wingtip_cache
+	_wingtip_cache[0] = global_position + Vector3(-2.1, 0.1, 0.4)
+	_wingtip_cache[1] = global_position + Vector3(2.1, 0.1, 0.4)
+	return _wingtip_cache

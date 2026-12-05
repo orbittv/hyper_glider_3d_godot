@@ -698,18 +698,24 @@ func _update_gameplay_3d(delta: float) -> void:
 		var wake_col: Color = Color(0.32, 1.0, 0.78) if (is_hyper or is_tunnel) else Color(0.18, 0.88, 1.0)
 		_fx3d.spawn_engine_wake_ring(_glider.global_position + Vector3(0.0, 0.0, 2.2), wake_col)
 
-	# Неоновые трассеры вихревых срывов с кончиков крыльев (Winglets) при виражах и 360°-Бочке
-	var cur_tips: Array[Vector3] = _glider.get_wingtip_positions()
+	# Неоновые трассеры вихревых срывов с кончиков крыльев (без ежекадровых аллокаций массивов!)
 	for p_i: int in range(_prev_wingtips.size()):
 		_prev_wingtips[p_i] += Vector3(0.0, 0.0, 24.0 * delta)
 	_wingtip_trail_timer -= delta
 	if _glider.is_barrel_rolling() or _wingtip_trail_timer <= 0.0:
 		_wingtip_trail_timer = 0.032
-		if _prev_wingtips.size() == 2 and (_glider.current_vel.length() > 2.2 or _glider.is_barrel_rolling() or is_hyper or is_tunnel):
-			var trail_col: Color = Color(1.0, 0.86, 0.28) if (_glider.is_barrel_rolling() or is_overdrive) else Color(0.22, 0.94, 1.0)
-			for t_i: int in range(2):
-				_fx3d.spawn_wingtip_trail_segment(_prev_wingtips[t_i], cur_tips[t_i], trail_col)
-		_prev_wingtips = cur_tips
+		var cur_tips: Array[Vector3] = _glider.get_wingtip_positions()
+		if _prev_wingtips.size() == 2:
+			if _glider.current_vel.length() > 2.2 or _glider.is_barrel_rolling() or is_hyper or is_tunnel:
+				var trail_col: Color = Color(1.0, 0.86, 0.28) if (_glider.is_barrel_rolling() or is_overdrive) else Color(0.22, 0.94, 1.0)
+				for t_i: int in range(2):
+					_fx3d.spawn_wingtip_trail_segment(_prev_wingtips[t_i], cur_tips[t_i], trail_col)
+			_prev_wingtips[0] = cur_tips[0]
+			_prev_wingtips[1] = cur_tips[1]
+		else:
+			_prev_wingtips.resize(2)
+			_prev_wingtips[0] = cur_tips[0]
+			_prev_wingtips[1] = cur_tips[1]
 
 	_update_camera_3d(delta, is_hyper, is_tunnel)
 	_env3d.update_environment(delta, current_forward_speed, is_hyper, is_tunnel)
@@ -2470,11 +2476,31 @@ func _update_weapon_slot_ui(idx: int, title: String, active: bool, val_str: Stri
 		UiBuilder.set_panel_colors(panel, Color(0.02, 0.07, 0.14, 0.85), Color(0.16, 0.42, 0.60, 0.38))
 
 
-func _build_menu_overlay() -> void:
+func _create_registered_modal(
+	margin_x: float,
+	card_h: float,
+	bg_col: Color,
+	border_col: Color,
+	dimmer_col: Color = Color(0.01, 0.02, 0.06, 0.80),
+	separation: int = 12
+) -> Dictionary:
 	var modal: Dictionary = UiBuilder.create_modal_overlay(
 		_ui_root,
 		VIEW_W,
 		VIEW_H,
+		margin_x,
+		card_h,
+		bg_col,
+		border_col,
+		dimmer_col,
+		separation
+	)
+	_modal_cards.append({"card": modal["card"], "margin_x": margin_x, "card_h": card_h})
+	return modal
+
+
+func _build_menu_overlay() -> void:
+	var modal: Dictionary = _create_registered_modal(
 		22.0,
 		690.0,
 		Color(0.02, 0.05, 0.13, 0.84),
@@ -2483,7 +2509,6 @@ func _build_menu_overlay() -> void:
 		12
 	)
 	_menu_overlay = modal["root"]
-	_modal_cards.append({"card": modal["card"], "margin_x": 22.0, "card_h": 690.0})
 	var vbox: VBoxContainer = modal["vbox"]
 
 	var title := UiBuilder.create_label("HYPER GLIDER 3D", 30, Color(0.38, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 4)
@@ -2600,17 +2625,13 @@ func _refresh_menu_ui() -> void:
 
 
 func _build_pause_overlay() -> void:
-	var modal: Dictionary = UiBuilder.create_modal_overlay(
-		_ui_root,
-		VIEW_W,
-		VIEW_H,
+	var modal: Dictionary = _create_registered_modal(
 		34.0,
 		420.0,
 		Color(0.02, 0.06, 0.15, 0.94),
 		Color(0.32, 0.92, 1.0, 0.88)
 	)
 	_pause_overlay = modal["root"]
-	_modal_cards.append({"card": modal["card"], "margin_x": 34.0, "card_h": 420.0})
 	var vbox: VBoxContainer = modal["vbox"]
 
 	vbox.add_child(UiBuilder.create_label("ПАУЗА", 26, Color(0.38, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3))
@@ -2636,17 +2657,13 @@ func _build_pause_overlay() -> void:
 
 
 func _build_gameover_overlay() -> void:
-	var modal: Dictionary = UiBuilder.create_modal_overlay(
-		_ui_root,
-		VIEW_W,
-		VIEW_H,
+	var modal: Dictionary = _create_registered_modal(
 		26.0,
 		545.0,
 		Color(0.04, 0.05, 0.14, 0.95),
 		Color(1.0, 0.36, 0.54, 0.90)
 	)
 	_gameover_overlay = modal["root"]
-	_modal_cards.append({"card": modal["card"], "margin_x": 26.0, "card_h": 545.0})
 	var vbox: VBoxContainer = modal["vbox"]
 
 	vbox.add_child(UiBuilder.create_label("ГЛАЙДЕР ПОДБИТ", 26, Color(1.0, 0.42, 0.56), HORIZONTAL_ALIGNMENT_CENTER, 3))
@@ -2672,10 +2689,7 @@ func _build_gameover_overlay() -> void:
 
 
 func _build_hangar_overlay() -> void:
-	var modal: Dictionary = UiBuilder.create_modal_overlay(
-		_ui_root,
-		VIEW_W,
-		VIEW_H,
+	var modal: Dictionary = _create_registered_modal(
 		18.0,
 		760.0,
 		Color(0.02, 0.05, 0.14, 0.96),
@@ -2684,7 +2698,6 @@ func _build_hangar_overlay() -> void:
 		10
 	)
 	_hangar_overlay = modal["root"]
-	_modal_cards.append({"card": modal["card"], "margin_x": 18.0, "card_h": 760.0})
 	var card_vbox: VBoxContainer = modal["vbox"]
 
 	card_vbox.add_child(UiBuilder.create_label("АНГАР 3D-АПГРЕЙДОВ", 23, Color(0.38, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3))
@@ -2925,10 +2938,7 @@ func _refresh_hangar_ui() -> void:
 
 
 func _build_settings_overlay() -> void:
-	var modal: Dictionary = UiBuilder.create_modal_overlay(
-		_ui_root,
-		VIEW_W,
-		VIEW_H,
+	var modal: Dictionary = _create_registered_modal(
 		22.0,
 		720.0,
 		Color(0.02, 0.05, 0.14, 0.96),
@@ -2937,7 +2947,6 @@ func _build_settings_overlay() -> void:
 		9
 	)
 	_settings_overlay = modal["root"]
-	_modal_cards.append({"card": modal["card"], "margin_x": 22.0, "card_h": 720.0})
 	var card_vbox: VBoxContainer = modal["vbox"]
 
 	card_vbox.add_child(UiBuilder.create_label("НАСТРОЙКИ 3D И АУДИО", 22, Color(0.38, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3))

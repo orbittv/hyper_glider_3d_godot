@@ -718,43 +718,39 @@ func _build_meteor_visual(variant_type: int) -> void:
 	# Если это нестабильный плазменный метеорит-бомба, добавляем орбитальное плазменное кольцо вокруг раскалённой породы
 	if variant_type == 1 or variant_type == 2:
 		var core_mat: StandardMaterial3D = _mat_plasma_green_core if variant_type == 1 else _mat_plasma_gold_core
-		_ring_inst = MeshInstance3D.new()
-		_ring_inst.mesh = _orb_ring_mesh
-		_ring_inst.material_override = core_mat
-		_ring_inst.rotation_degrees = Vector3(68.0, 18.0, 0.0)
-		_ring_inst.scale = Vector3.ONE * (radius * 1.52)
-		_visual_root.add_child(_ring_inst)
+		_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, core_mat, Vector3.ZERO, Vector3.ONE * (radius * 1.52), Vector3(68.0, 18.0, 0.0))
+
+
+func _add_mesh_part(
+	parent: Node3D,
+	mesh_res: Mesh,
+	mat_res: Material,
+	pos: Vector3 = Vector3.ZERO,
+	scale_v: Vector3 = Vector3.ONE,
+	rot_deg: Vector3 = Vector3.ZERO
+) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh_res
+	mi.material_override = mat_res
+	if pos != Vector3.ZERO:
+		mi.position = pos
+	if scale_v != Vector3.ONE:
+		mi.scale = scale_v
+	if rot_deg != Vector3.ZERO:
+		mi.rotation_degrees = rot_deg
+	parent.add_child(mi)
+	return mi
 
 
 func _build_orb_visual() -> void:
 	var mat_orb: StandardMaterial3D = _orb_materials.get(kind, _orb_materials.get(Kind.ORB_ENERGY)) as StandardMaterial3D
-
-	_plasma_core_inst = MeshInstance3D.new()
-	_plasma_core_inst.mesh = _orb_sphere_mesh
-	_plasma_core_inst.material_override = mat_orb
-	_plasma_core_inst.scale = Vector3.ONE * 1.15
-	_visual_root.add_child(_plasma_core_inst)
-
-	_ring_inst = MeshInstance3D.new()
-	_ring_inst.mesh = _orb_ring_mesh
-	_ring_inst.material_override = mat_orb
-	_ring_inst.rotation_degrees = Vector3(68.0, 0.0, 0.0)
-	_ring_inst.scale = Vector3.ONE * 1.25
-	_visual_root.add_child(_ring_inst)
+	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, mat_orb, Vector3.ZERO, Vector3.ONE * 1.15)
+	_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, mat_orb, Vector3.ZERO, Vector3.ONE * 1.25, Vector3(68.0, 0.0, 0.0))
 
 
 func _build_quantum_crystal_visual() -> void:
-	_plasma_core_inst = MeshInstance3D.new()
-	_plasma_core_inst.mesh = _crystal_octa_mesh
-	_plasma_core_inst.material_override = _mat_quantum_crystal
-	_plasma_core_inst.scale = Vector3.ONE * 0.95
-	_visual_root.add_child(_plasma_core_inst)
-
-	var halo := MeshInstance3D.new()
-	halo.mesh = _orb_sphere_mesh
-	halo.material_override = _mat_quantum_crystal_halo
-	halo.scale = Vector3.ONE * 1.05
-	_visual_root.add_child(halo)
+	_plasma_core_inst = _add_mesh_part(_visual_root, _crystal_octa_mesh, _mat_quantum_crystal, Vector3.ZERO, Vector3.ONE * 0.95)
+	_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_quantum_crystal_halo, Vector3.ZERO, Vector3.ONE * 1.05)
 
 
 func set_crystal_tier(val: int) -> void:
@@ -769,114 +765,36 @@ func set_crystal_tier(val: int) -> void:
 
 
 func _build_boost_ring_visual() -> void:
-	_ring_inst = MeshInstance3D.new()
-	_ring_inst.mesh = _boost_torus_mesh
-	_ring_inst.material_override = _mat_boost_ring
-	_ring_inst.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	_visual_root.add_child(_ring_inst)
-
-	var inner_ring := MeshInstance3D.new()
-	inner_ring.mesh = _boost_torus_mesh
-	inner_ring.material_override = _mat_gold_crystal
-	inner_ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	inner_ring.scale = Vector3.ONE * 0.88
-	_visual_root.add_child(inner_ring)
+	_ring_inst = _add_mesh_part(_visual_root, _boost_torus_mesh, _mat_boost_ring, Vector3.ZERO, Vector3.ONE, Vector3(90.0, 0.0, 0.0))
+	_add_mesh_part(_visual_root, _boost_torus_mesh, _mat_gold_crystal, Vector3.ZERO, Vector3.ONE * 0.88, Vector3(90.0, 0.0, 0.0))
 
 
 func _build_sniper_visual() -> void:
 	_base_rock_mat = _mat_sniper_hull
-	_rock_mesh_inst = MeshInstance3D.new()
-	_rock_mesh_inst.mesh = _enemy_body_mesh
-	_rock_mesh_inst.material_override = _mat_sniper_hull
-	_rock_mesh_inst.scale = Vector3(0.88, 0.92, 1.38)
-	_visual_root.add_child(_rock_mesh_inst)
-
-	var swept_l := MeshInstance3D.new()
-	swept_l.mesh = _enemy_wing_mesh
-	swept_l.material_override = _mat_sniper_hull
-	swept_l.scale = Vector3(0.62, 1.0, 1.15)
-	swept_l.position = Vector3(-0.95, 0.0, -0.1)
-	swept_l.rotation_degrees = Vector3(0.0, -28.0, 18.0)
-	_visual_root.add_child(swept_l)
-
-	var swept_r := MeshInstance3D.new()
-	swept_r.mesh = _enemy_wing_mesh
-	swept_r.material_override = _mat_sniper_hull
-	swept_r.scale = Vector3(0.62, 1.0, 1.15)
-	swept_r.position = Vector3(0.95, 0.0, -0.1)
-	swept_r.rotation_degrees = Vector3(0.0, 28.0, -18.0)
-	_visual_root.add_child(swept_r)
-
-	var fin_neon := MeshInstance3D.new()
-	fin_neon.mesh = _orb_ring_mesh
-	fin_neon.material_override = _mat_enemy_neon
-	fin_neon.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	fin_neon.scale = Vector3.ONE * 1.45
-	_visual_root.add_child(fin_neon)
-
-	_plasma_core_inst = MeshInstance3D.new()
-	_plasma_core_inst.mesh = _orb_sphere_mesh
-	_plasma_core_inst.material_override = _mat_boss_core
-	_plasma_core_inst.scale = Vector3.ONE * 0.95
-	_plasma_core_inst.position = Vector3(0.0, 0.08, 0.55)
-	_visual_root.add_child(_plasma_core_inst)
+	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(0.88, 0.92, 1.38))
+	for side: float in [-1.0, 1.0]:
+		_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 0.95, 0.0, -0.1), Vector3(0.62, 1.0, 1.15), Vector3(0.0, side * 28.0, -side * 18.0))
+	_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 1.45, Vector3(90.0, 0.0, 0.0))
+	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3(0.0, 0.08, 0.55), Vector3.ONE * 0.95)
 
 	# Луч лазерного целеуказателя Снайпера (ориентируется в мировых координатах на глайдера)
-	_sniper_sight_inst = MeshInstance3D.new()
-	_sniper_sight_inst.mesh = _sniper_sight_mesh
-	_sniper_sight_inst.material_override = _mat_sniper_sight
+	_sniper_sight_inst = _add_mesh_part(self, _sniper_sight_mesh, _mat_sniper_sight)
 	_sniper_sight_inst.visible = false
-	add_child(_sniper_sight_inst)
 
 
 func _build_black_hole_visual() -> void:
-	# 1. Чёрная сфера Горизонта Событий
-	var void_sphere := MeshInstance3D.new()
-	void_sphere.mesh = _bh_void_mesh
-	void_sphere.material_override = _mat_black_hole_void
-	_visual_root.add_child(void_sphere)
-
-	# 2. Наклонённый вращающийся Аккреционный Диск
-	var disk_a := MeshInstance3D.new()
-	disk_a.mesh = _bh_disk_mesh
-	disk_a.material_override = _mat_black_hole_disk
-	disk_a.rotation_degrees = Vector3(72.0, 14.0, 0.0)
-	_visual_root.add_child(disk_a)
-
-	# 3. Фотонное кольцо гравитационного линзирования (обращённое к камере)
-	_ring_inst = MeshInstance3D.new()
-	_ring_inst.mesh = _bh_disk_mesh
-	_ring_inst.material_override = _mat_black_hole_disk
-	_ring_inst.scale = Vector3(0.84, 0.84, 0.84)
-	_visual_root.add_child(_ring_inst)
+	# 1. Чёрная сфера Горизонта Событий, 2. Наклонённый Аккреционный Диск, 3. Фотонное кольцо
+	_add_mesh_part(_visual_root, _bh_void_mesh, _mat_black_hole_void)
+	_add_mesh_part(_visual_root, _bh_disk_mesh, _mat_black_hole_disk, Vector3.ZERO, Vector3.ONE, Vector3(72.0, 14.0, 0.0))
+	_ring_inst = _add_mesh_part(_visual_root, _bh_disk_mesh, _mat_black_hole_disk, Vector3.ZERO, Vector3.ONE * 0.84)
 
 
 func _build_interceptor_visual() -> void:
 	_base_rock_mat = _mat_enemy_hull
-	_rock_mesh_inst = MeshInstance3D.new()
-	_rock_mesh_inst.mesh = _enemy_body_mesh
-	_rock_mesh_inst.material_override = _mat_enemy_hull
-	_visual_root.add_child(_rock_mesh_inst)
-
-	var wings := MeshInstance3D.new()
-	wings.mesh = _enemy_wing_mesh
-	wings.material_override = _mat_enemy_hull
-	wings.position = Vector3(0.0, 0.0, -0.2)
-	_visual_root.add_child(wings)
-
-	var neon_bar := MeshInstance3D.new()
-	neon_bar.mesh = _enemy_wing_mesh
-	neon_bar.material_override = _mat_enemy_neon
-	neon_bar.scale = Vector3(0.96, 0.45, 0.22)
-	neon_bar.position = Vector3(0.0, 0.05, 0.32)
-	_visual_root.add_child(neon_bar)
-
-	_plasma_core_inst = MeshInstance3D.new()
-	_plasma_core_inst.mesh = _orb_sphere_mesh
-	_plasma_core_inst.material_override = _mat_boss_core
-	_plasma_core_inst.scale = Vector3.ONE * 0.85
-	_plasma_core_inst.position = Vector3(0.0, 0.14, 0.25)
-	_visual_root.add_child(_plasma_core_inst)
+	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull)
+	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, -0.2))
+	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.05, 0.32), Vector3(0.96, 0.45, 0.22))
+	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3(0.0, 0.14, 0.25), Vector3.ONE * 0.85)
 
 
 func _build_boss_3d_visual() -> void:
@@ -887,85 +805,28 @@ func _build_boss_3d_visual() -> void:
 	match boss_archetype:
 		BossArchetype.PHANTOM_SNIPER:
 			_base_rock_mat = _mat_sniper_hull
-			_rock_mesh_inst = MeshInstance3D.new()
-			_rock_mesh_inst.mesh = _enemy_body_mesh
-			_rock_mesh_inst.material_override = _mat_sniper_hull
-			_rock_mesh_inst.scale = Vector3(2.4, 2.0, 3.6)
-			_visual_root.add_child(_rock_mesh_inst)
-
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(2.4, 2.0, 3.6))
 			for side: float in [-1.0, 1.0]:
-				var blade := MeshInstance3D.new()
-				blade.mesh = _enemy_wing_mesh
-				blade.material_override = _mat_sniper_hull
-				blade.scale = Vector3(1.65, 1.9, 2.35)
-				blade.position = Vector3(side * 2.55, 0.0, -0.35)
-				blade.rotation_degrees = Vector3(0.0, side * 32.0, -side * 16.0)
-				_visual_root.add_child(blade)
-
-				var neon_edge := MeshInstance3D.new()
-				neon_edge.mesh = _enemy_wing_mesh
-				neon_edge.material_override = _mat_boss_phantom_neon
-				neon_edge.scale = Vector3(1.55, 0.65, 0.35)
-				neon_edge.position = Vector3(side * 2.65, 0.12, 0.55)
-				neon_edge.rotation_degrees = Vector3(0.0, side * 32.0, -side * 16.0)
-				_visual_root.add_child(neon_edge)
-
-			_plasma_core_inst = MeshInstance3D.new()
-			_plasma_core_inst.mesh = _orb_sphere_mesh
-			_plasma_core_inst.material_override = _mat_boss_phantom_core
-			_plasma_core_inst.scale = Vector3.ONE * 2.4
-			_plasma_core_inst.position = Vector3(0.0, 0.15, 0.85)
-			_visual_root.add_child(_plasma_core_inst)
-
-			_ring_inst = MeshInstance3D.new()
-			_ring_inst.mesh = _orb_ring_mesh
-			_ring_inst.material_override = _mat_boss_phantom_neon
-			_ring_inst.scale = Vector3.ONE * 3.85
-			_visual_root.add_child(_ring_inst)
+				var blade_rot := Vector3(0.0, side * 32.0, -side * 16.0)
+				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 2.55, 0.0, -0.35), Vector3(1.65, 1.9, 2.35), blade_rot)
+				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_phantom_neon, Vector3(side * 2.65, 0.12, 0.55), Vector3(1.55, 0.65, 0.35), blade_rot)
+			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_phantom_core, Vector3(0.0, 0.15, 0.85), Vector3.ONE * 2.4)
+			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_phantom_neon, Vector3.ZERO, Vector3.ONE * 3.85)
 
 			# До 3 лазерных целеуказателей Босса-Снайпера (2 в обычной фазе, 3 в Ярости)
 			for _i: int in range(3):
-				var sight := MeshInstance3D.new()
-				sight.mesh = _sniper_sight_mesh
-				sight.material_override = _mat_sniper_sight
+				var sight: MeshInstance3D = _add_mesh_part(self, _sniper_sight_mesh, _mat_sniper_sight)
 				sight.visible = false
-				add_child(sight)
 				_boss_sight_insts.append(sight)
 
 		BossArchetype.SWARM_CARRIER:
 			_base_rock_mat = _mat_boss_carrier_hull
-			_rock_mesh_inst = MeshInstance3D.new()
-			_rock_mesh_inst.mesh = _enemy_body_mesh
-			_rock_mesh_inst.material_override = _mat_boss_carrier_hull
-			_rock_mesh_inst.scale = Vector3(4.2, 2.2, 2.8)
-			_visual_root.add_child(_rock_mesh_inst)
-
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3.ZERO, Vector3(4.2, 2.2, 2.8))
 			for side: float in [-1.0, 1.0]:
-				var bay := MeshInstance3D.new()
-				bay.mesh = _enemy_body_mesh
-				bay.material_override = _mat_boss_carrier_hull
-				bay.scale = Vector3(1.55, 1.85, 2.4)
-				bay.position = Vector3(side * 3.5, -0.15, 0.2)
-				_visual_root.add_child(bay)
-
-				var bay_glow := MeshInstance3D.new()
-				bay_glow.mesh = _orb_sphere_mesh
-				bay_glow.material_override = _mat_boss_carrier_core
-				bay_glow.scale = Vector3(1.2, 0.9, 0.9)
-				bay_glow.position = Vector3(side * 3.5, -0.15, 1.65)
-				_visual_root.add_child(bay_glow)
-
-			_plasma_core_inst = MeshInstance3D.new()
-			_plasma_core_inst.mesh = _orb_sphere_mesh
-			_plasma_core_inst.material_override = _mat_boss_carrier_core
-			_plasma_core_inst.scale = Vector3.ONE * 2.75
-			_visual_root.add_child(_plasma_core_inst)
-
-			_ring_inst = MeshInstance3D.new()
-			_ring_inst.mesh = _orb_ring_mesh
-			_ring_inst.material_override = _mat_boss_carrier_neon
-			_ring_inst.scale = Vector3.ONE * 4.6
-			_visual_root.add_child(_ring_inst)
+				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3(side * 3.5, -0.15, 0.2), Vector3(1.55, 1.85, 2.4))
+				_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_carrier_core, Vector3(side * 3.5, -0.15, 1.65), Vector3(1.2, 0.9, 0.9))
+			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_carrier_core, Vector3.ZERO, Vector3.ONE * 2.75)
+			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_carrier_neon, Vector3.ZERO, Vector3.ONE * 4.6)
 
 			# 3 вращающихся орбитальных 3D энерго-щита вокруг Авианосца
 			var orbit_pivot := Node3D.new()
@@ -973,82 +834,27 @@ func _build_boss_3d_visual() -> void:
 			_boss_aux_nodes.append(orbit_pivot)
 			for s_i: int in range(3):
 				var ang: float = float(s_i) * (TAU / 3.0)
-				var shield_pod := MeshInstance3D.new()
-				shield_pod.mesh = _enemy_wing_mesh
-				shield_pod.material_override = _mat_boss_carrier_neon
-				shield_pod.scale = Vector3(0.55, 2.2, 0.45)
-				shield_pod.position = Vector3(cos(ang) * 4.5, sin(ang) * 3.1, 1.25)
+				var shield_pod: MeshInstance3D = _add_mesh_part(orbit_pivot, _enemy_wing_mesh, _mat_boss_carrier_neon, Vector3(cos(ang) * 4.5, sin(ang) * 3.1, 1.25), Vector3(0.55, 2.2, 0.45))
 				shield_pod.rotation.z = ang + PI * 0.5
-				orbit_pivot.add_child(shield_pod)
 
 		BossArchetype.OMEGA_DREADNOUGHT:
 			_base_rock_mat = _mat_boss_omega_hull
-			_rock_mesh_inst = MeshInstance3D.new()
-			_rock_mesh_inst.mesh = _enemy_body_mesh
-			_rock_mesh_inst.material_override = _mat_boss_omega_hull
-			_rock_mesh_inst.scale = Vector3(3.6, 2.7, 3.1)
-			_visual_root.add_child(_rock_mesh_inst)
-
-			var wings := MeshInstance3D.new()
-			wings.mesh = _enemy_wing_mesh
-			wings.material_override = _mat_boss_omega_hull
-			wings.scale = Vector3(2.85, 2.5, 2.4)
-			_visual_root.add_child(wings)
-
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(3.6, 2.7, 3.1))
+			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(2.85, 2.5, 2.4))
 			for side: float in [-1.0, 1.0]:
-				var turret := MeshInstance3D.new()
-				turret.mesh = _enemy_body_mesh
-				turret.material_override = _mat_boss_omega_neon
-				turret.scale = Vector3(0.72, 0.72, 1.8)
-				turret.position = Vector3(side * 3.85, 0.45, 0.85)
-				_visual_root.add_child(turret)
-
-			_plasma_core_inst = MeshInstance3D.new()
-			_plasma_core_inst.mesh = _orb_sphere_mesh
-			_plasma_core_inst.material_override = _mat_boss_omega_core
-			_plasma_core_inst.scale = Vector3.ONE * 3.1
-			_visual_root.add_child(_plasma_core_inst)
-
-			_ring_inst = MeshInstance3D.new()
-			_ring_inst.mesh = _orb_ring_mesh
-			_ring_inst.material_override = _mat_boss_omega_neon
-			_ring_inst.scale = Vector3.ONE * 4.65
-			_visual_root.add_child(_ring_inst)
-
-			var ring_b := MeshInstance3D.new()
-			ring_b.mesh = _orb_ring_mesh
-			ring_b.material_override = _mat_enemy_neon
-			ring_b.scale = Vector3.ONE * 3.9
-			ring_b.rotation_degrees = Vector3(65.0, 35.0, 0.0)
-			_visual_root.add_child(ring_b)
+				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_neon, Vector3(side * 3.85, 0.45, 0.85), Vector3(0.72, 0.72, 1.8))
+			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_omega_core, Vector3.ZERO, Vector3.ONE * 3.1)
+			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_omega_neon, Vector3.ZERO, Vector3.ONE * 4.65)
+			var ring_b: MeshInstance3D = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 3.9, Vector3(65.0, 35.0, 0.0))
 			_boss_aux_nodes.append(ring_b)
 
 		_:
 			# TITAN_CRUISER
 			_base_rock_mat = _mat_enemy_hull
-			_rock_mesh_inst = MeshInstance3D.new()
-			_rock_mesh_inst.mesh = _enemy_body_mesh
-			_rock_mesh_inst.material_override = _mat_enemy_hull
-			_rock_mesh_inst.scale = Vector3(3.2, 2.4, 2.6)
-			_visual_root.add_child(_rock_mesh_inst)
-
-			var boss_wings := MeshInstance3D.new()
-			boss_wings.mesh = _enemy_wing_mesh
-			boss_wings.material_override = _mat_enemy_hull
-			boss_wings.scale = Vector3(2.5, 2.2, 2.2)
-			_visual_root.add_child(boss_wings)
-
-			_plasma_core_inst = MeshInstance3D.new()
-			_plasma_core_inst.mesh = _orb_sphere_mesh
-			_plasma_core_inst.material_override = _mat_boss_core
-			_plasma_core_inst.scale = Vector3.ONE * 2.8
-			_visual_root.add_child(_plasma_core_inst)
-
-			_ring_inst = MeshInstance3D.new()
-			_ring_inst.mesh = _orb_ring_mesh
-			_ring_inst.material_override = _mat_enemy_neon
-			_ring_inst.scale = Vector3.ONE * 4.2
-			_visual_root.add_child(_ring_inst)
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(3.2, 2.4, 2.6))
+			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.5, 2.2, 2.2))
+			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3.ZERO, Vector3.ONE * 2.8)
+			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 4.2)
 
 
 func is_meteor() -> bool:
