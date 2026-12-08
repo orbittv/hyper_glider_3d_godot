@@ -37,11 +37,12 @@ var _active_projectiles: Array[WeaponProjectile3D] = []
 var _free_projectiles: Array[WeaponProjectile3D] = []
 
 # Параметры текущего вылета
-var _is_assault_mode: bool = false
+var _game_mode: GameConfig.GameMode = GameConfig.GameMode.ARCADE
 var _score: int = 0
 var _last_banked_score: int = 0
 var _run_crystals: int = 0
 var _crystals_dirty_save: bool = false
+var _settings_dirty_save: bool = false
 var _wave: int = 1
 var _wave_timer: float = 0.0
 var _wave_duration: float = 26.0
@@ -188,6 +189,9 @@ func _ready() -> void:
 	randomize()
 	_config = GameConfig.new()
 	_config.load_data()
+	_game_mode = _config.last_game_mode
+	if _game_mode != GameConfig.GameMode.ARCADE and _game_mode != GameConfig.GameMode.ASSAULT:
+		_game_mode = GameConfig.GameMode.ARCADE
 
 	_audio = SynthAudioController.new()
 	add_child(_audio)
@@ -235,12 +239,14 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
 			_active_touches.clear()
 			_is_dragging = false
+			_flush_settings_save()
 			_bank_uncommitted_credits()
 			if _state == GameState.PLAYING:
 				_toggle_pause(true)
 			if _config != null:
 				_config.save_data()
 		NOTIFICATION_WM_CLOSE_REQUEST:
+			_flush_settings_save()
 			_bank_uncommitted_credits()
 			if _config != null:
 				_config.save_data()
@@ -294,12 +300,19 @@ func _open_hangar_overlay() -> void:
 	_hangar_overlay.visible = true
 
 
+func _flush_settings_save() -> void:
+	if _settings_dirty_save and _config != null:
+		_settings_dirty_save = false
+		_config.save_data()
+
+
 func _open_settings_overlay() -> void:
 	_audio.play_ui_click()
 	_settings_overlay.visible = true
 
 
 func _close_all_modals() -> void:
+	_flush_settings_save()
 	for overlay: Control in [_menu_overlay, _pause_overlay, _gameover_overlay, _hangar_overlay, _settings_overlay]:
 		if overlay != null:
 			overlay.visible = false
@@ -313,6 +326,7 @@ func _handle_back_navigation() -> void:
 
 	if _settings_overlay != null and _settings_overlay.visible:
 		_audio.play_ui_click()
+		_flush_settings_save()
 		_settings_overlay.visible = false
 		_exit_confirm_msec = 0
 		return
@@ -547,20 +561,22 @@ func _set_glider_target_from_screen(screen_pos: Vector2) -> void:
 
 
 func _process(delta: float) -> void:
-	var raw_dt: float = minf(delta, 0.05)
+	var time_sc: float = maxf(Engine.time_scale, 0.05)
+	var unscaled_dt: float = minf(delta / time_sc, 0.05)
 	if _slowmo_timer > 0.0:
-		_slowmo_timer -= raw_dt
+		_slowmo_timer -= unscaled_dt
 		if _slowmo_timer <= 0.0:
+			_slowmo_timer = 0.0
 			Engine.time_scale = 1.0
-	var dt: float = raw_dt
+	var dt: float = minf(delta, 0.05)
 
 	if _screen_flash_alpha > 0.0:
-		_screen_flash_alpha = maxf(0.0, _screen_flash_alpha - dt * 2.2)
+		_screen_flash_alpha = maxf(0.0, _screen_flash_alpha - unscaled_dt * 2.2)
 		if _flash_rect != null:
 			_flash_rect.color = Color(_screen_flash_color.r, _screen_flash_color.g, _screen_flash_color.b, _screen_flash_alpha)
 
 	if _edge_flash_alpha > 0.0:
-		_edge_flash_alpha = maxf(0.0, _edge_flash_alpha - dt * 2.6)
+		_edge_flash_alpha = maxf(0.0, _edge_flash_alpha - unscaled_dt * 2.6)
 		if _edge_flash_panel != null:
 			_edge_flash_panel.visible = _edge_flash_alpha > 0.01
 			var esb := _edge_flash_panel.get_theme_stylebox("panel") as StyleBoxFlat
@@ -579,7 +595,7 @@ func _process(delta: float) -> void:
 
 	# Упругий scale-импульс счётчика КОМБО при повышении множителя
 	if _combo_pop_timer > 0.0 and _lbl_combo != null:
-		_combo_pop_timer = maxf(0.0, _combo_pop_timer - dt)
+		_combo_pop_timer = maxf(0.0, _combo_pop_timer - unscaled_dt)
 		_lbl_combo.pivot_offset = _lbl_combo.size * 0.5
 		var pop_s: float = 1.0 + sin((_combo_pop_timer / 0.16) * PI) * 0.24
 		_lbl_combo.scale = Vector2(pop_s, pop_s)
@@ -593,8 +609,8 @@ func _process(delta: float) -> void:
 		if hsb != null:
 			hsb.border_color = Color(0.32, 0.98, 0.80, 0.92).lerp(Color(0.92, 1.0, 1.0, 1.0), hb)
 
-	_update_floating_labels(dt)
-	_update_boot_loader(dt)
+	_update_floating_labels(unscaled_dt)
+	_update_boot_loader(unscaled_dt)
 
 	if _state == GameState.MENU:
 		_update_menu_demo_3d(dt)
@@ -659,7 +675,7 @@ func _update_gameplay_3d(delta: float) -> void:
 		if _wave_timer >= _wave_duration and not (next_is_boss and active_bh):
 			_wave_timer = 0.0
 			_wave += 1
-			_config.update_wave_checkpoint(_is_assault_mode, _wave)
+			_config.update_wave_checkpoint(_game_mode, _wave)
 			if _wave % 3 == 0:
 				_spawn_wave_boss()
 				has_boss = true
@@ -670,7 +686,7 @@ func _update_gameplay_3d(delta: float) -> void:
 	var base_w_add: float = minf(float(_wave - 1) * 2.1, 35.7)
 	var late_w_add: float = minf(maxf(0.0, float(_wave - 18)) * 0.45, 16.3)
 	var wave_speed_add: float = base_w_add + late_w_add
-	var mode_mult: float = 1.22 if _is_assault_mode else 1.0
+	var mode_mult: float = 1.22 if _game_mode == GameConfig.GameMode.ASSAULT else 1.0
 	var speed_mult: float = 1.85 if is_tunnel else (1.55 if is_hyper else 1.0)
 	var current_forward_speed: float = (_base_forward_speed + wave_speed_add) * mode_mult * speed_mult
 
@@ -730,7 +746,7 @@ func _update_gameplay_3d(delta: float) -> void:
 		_entities_root,
 		_wave,
 		_base_forward_speed + wave_speed_add,
-		_is_assault_mode,
+		_game_mode,
 		is_tunnel,
 		active_bh,
 		has_boss
@@ -1150,11 +1166,12 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 	var is_boss: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D
 	var is_sniper: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_SNIPER_3D
 	var is_interceptor: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_INTERCEPTOR or is_sniper
+	var is_minion: bool = ent.is_boss_minion
 	_stat_destroyed += 1
 
 	var pts: int = _scale_score(ent.score_value * _combo)
 	_score += pts
-	_add_hyper_charge(25.0 if is_boss else (8.0 if is_interceptor else (6.5 if is_bomb else 3.5)))
+	_add_hyper_charge(25.0 if is_boss else (2.5 if is_minion else (8.0 if is_interceptor else (6.5 if is_bomb else 3.5))))
 
 	var exp_col := Color(0.32, 0.88, 1.0)
 	if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GREEN:
@@ -1211,8 +1228,18 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 		_cam_shake = maxf(_cam_shake, 0.22)
 		if is_sniper:
 			_spawn_floating_3d_text(pos, "+%d СНАЙПЕР!" % pts, exp_col)
+		elif is_minion:
+			_spawn_floating_3d_text(pos, "+%d ДРОН РОЯ" % pts, exp_col)
 		elif is_interceptor:
 			_spawn_floating_3d_text(pos, "+%d ПЕРЕХВАТЧИК!" % pts, exp_col)
+
+	# Миньоны Босса «Рой-Матка» не роняют Квантовых Кристаллов и спецоружия (защита от бесконечного фарма!)
+	if is_minion:
+		if randf() < 0.22:
+			var m_drop := SpaceEntity3D.new()
+			_entities_root.add_child(m_drop)
+			m_drop.setup_entity(SpaceEntity3D.Kind.ORB_ENERGY, pos, _base_forward_speed * 0.75, 1.15, _wave)
+		return
 
 	# Квантовые Кристаллы: щедро из бомб и катеров, редко из кристаллических метеоритов
 	if is_sniper or ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD:
@@ -1403,6 +1430,8 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 						var minion := SpaceEntity3D.new()
 						_entities_root.add_child(minion)
 						minion.setup_entity(SpaceEntity3D.Kind.ENEMY_INTERCEPTOR, spawn_p, _base_forward_speed * 0.82, 1.45, _wave)
+						minion.is_boss_minion = true
+						minion.score_value = 45
 						minion.max_hp *= 0.65
 						minion.hp = minion.max_hp
 						_fx3d.spawn_engine_wake_ring(spawn_p, Color(0.24, 1.0, 0.68))
@@ -1819,7 +1848,7 @@ func _start_new_run() -> void:
 	_score = 0
 	_last_banked_score = 0
 	_run_crystals = 0
-	_wave = _config.get_saved_wave(_is_assault_mode)
+	_wave = _config.get_saved_wave(_game_mode)
 	_wave_timer = 0.0
 	_max_shields = _config.get_max_shields()
 	_shields = _max_shields
@@ -1894,20 +1923,20 @@ func _trigger_game_over() -> void:
 	_audio.set_tunnel_mode(false)
 	_glider.hide_quantum_laser()
 
-	var is_new_rec: bool = _config.register_run_result(_is_assault_mode, _score, _wave)
+	var is_new_rec: bool = _config.register_run_result(_game_mode, _score, _wave)
 	_bank_uncommitted_credits()
 	var wave_bonus_crystals: int = maxi(1, _wave / 2)
 	_award_crystals(wave_bonus_crystals, true)
 	_crystals_dirty_save = false
 	var earned_credits: int = _run_crystals
 
-	var mode_title: String = "ГИПЕР-ШТУРМ 3D" if _is_assault_mode else "КОСМО-РЕЙД 3D"
+	var mode_title: String = GameConfig.get_mode_title(_game_mode)
 	var rec_tag: String = "\nНОВЫЙ РЕКОРД СЕКТОРА!" if is_new_rec else ""
 	_lbl_gameover_stats.text = (
 		"РЕЖИМ: %s\n" % mode_title
 		+ "СЧЁТ: %d%s\n" % [_score, rec_tag]
 		+ "ДОСТИГНУТА ВОЛНА: %d\n" % _wave
-		+ "ЛУЧШИЙ РЕКОРД: %d\n" % _config.get_high_score(_is_assault_mode)
+		+ "ЛУЧШИЙ РЕКОРД: %d\n" % _config.get_high_score(_game_mode)
 		+ "УНИЧТОЖЕНО: %d • НА ГРАНИ: %d • РИКОШЕТОВ: %d • МАКС. КОМБО: x%d\n\n" % [_stat_destroyed, _stat_grazes, _stat_deflects, _max_combo_reached]
 		+ "СОБРАНО КВАНТОВЫХ КРИСТАЛЛОВ: +%d" % earned_credits
 	)
@@ -2430,7 +2459,8 @@ func _update_hud_ui() -> void:
 			if pct > _boss_bar_trail_val:
 				_boss_bar_trail_val = pct
 			else:
-				_boss_bar_trail_val = move_toward(_boss_bar_trail_val, pct, get_process_delta_time() * 26.0)
+				var unscaled_hud_dt: float = minf(get_process_delta_time() / maxf(Engine.time_scale, 0.05), 0.05)
+				_boss_bar_trail_val = move_toward(_boss_bar_trail_val, pct, unscaled_hud_dt * 26.0)
 			_bar_boss_trail.value = _boss_bar_trail_val
 			var pct_int: int = int(ceil(pct))
 			var rage_int: int = 1 if _active_boss.boss_enraged else 0
@@ -2561,7 +2591,9 @@ func _build_menu_overlay() -> void:
 	_btn_mode_arcade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_mode_arcade.pressed.connect(func() -> void:
 		_audio.play_ui_click()
-		_is_assault_mode = false
+		_game_mode = GameConfig.GameMode.ARCADE
+		_config.last_game_mode = _game_mode
+		_config.save_data()
 		_refresh_menu_ui()
 	)
 	mode_hbox.add_child(_btn_mode_arcade)
@@ -2570,7 +2602,9 @@ func _build_menu_overlay() -> void:
 	_btn_mode_assault.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_btn_mode_assault.pressed.connect(func() -> void:
 		_audio.play_ui_click()
-		_is_assault_mode = true
+		_game_mode = GameConfig.GameMode.ASSAULT
+		_config.last_game_mode = _game_mode
+		_config.save_data()
 		_refresh_menu_ui()
 	)
 	mode_hbox.add_child(_btn_mode_assault)
@@ -2585,8 +2619,8 @@ func _build_menu_overlay() -> void:
 	_btn_wave_prev.custom_minimum_size = Vector2(52.0, 42.0)
 	_btn_wave_prev.pressed.connect(func() -> void:
 		_audio.play_ui_click()
-		var cur_w: int = _config.get_saved_wave(_is_assault_mode)
-		_config.set_saved_wave(_is_assault_mode, cur_w - 1)
+		var cur_w: int = _config.get_saved_wave(_game_mode)
+		_config.set_saved_wave(_game_mode, cur_w - 1)
 		_refresh_menu_ui()
 	)
 	wave_hbox.add_child(_btn_wave_prev)
@@ -2599,8 +2633,8 @@ func _build_menu_overlay() -> void:
 	_btn_wave_next.custom_minimum_size = Vector2(52.0, 42.0)
 	_btn_wave_next.pressed.connect(func() -> void:
 		_audio.play_ui_click()
-		var cur_w: int = _config.get_saved_wave(_is_assault_mode)
-		_config.set_saved_wave(_is_assault_mode, cur_w + 1)
+		var cur_w: int = _config.get_saved_wave(_game_mode)
+		_config.set_saved_wave(_game_mode, cur_w + 1)
 		_refresh_menu_ui()
 	)
 	wave_hbox.add_child(_btn_wave_next)
@@ -2628,9 +2662,9 @@ func _build_menu_overlay() -> void:
 
 
 func _refresh_menu_ui() -> void:
-	var rec: int = _config.get_high_score(_is_assault_mode)
-	var best_w: int = _config.get_best_wave(_is_assault_mode)
-	var saved_w: int = _config.get_saved_wave(_is_assault_mode)
+	var rec: int = _config.get_high_score(_game_mode)
+	var best_w: int = _config.get_best_wave(_game_mode)
+	var saved_w: int = _config.get_saved_wave(_game_mode)
 	_lbl_menu_records.text = "РЕКОРД: %d ОЧКОВ • ЛУЧШАЯ ВОЛНА: %d" % [rec, best_w]
 	var hull_idx: int = clampi(_config.selected_hull, 0, GameConfig.HULL_DEFS.size() - 1)
 	var hull_name: String = String(GameConfig.HULL_DEFS[hull_idx]["name"])
@@ -2638,7 +2672,7 @@ func _refresh_menu_ui() -> void:
 	_lbl_menu_credits.text = "КРИСТАЛЛЫ: %d КР • %s%s" % [_config.quantum_crystals, hull_name, oc_tag]
 	_lbl_start_wave.text = "СТАРТ С ВОЛНЫ: %d / %d" % [saved_w, best_w]
 
-	if not _is_assault_mode:
+	if _game_mode == GameConfig.GameMode.ARCADE:
 		UiBuilder.apply_button_colors(_btn_mode_arcade, Color(0.06, 0.42, 0.64, 0.96), Color(0.38, 0.96, 1.0, 1.0))
 		UiBuilder.apply_button_colors(_btn_mode_assault, Color(0.04, 0.10, 0.20, 0.88), Color(0.22, 0.65, 0.82, 0.45))
 	else:
@@ -2779,12 +2813,16 @@ func _build_hangar_overlay() -> void:
 		var btn_buy := UiBuilder.create_primary_button("КУПИТЬ", 44.0, 14)
 		btn_buy.custom_minimum_size = Vector2(132.0, 44.0)
 		btn_buy.pressed.connect(func() -> void:
+			var prev_max_sh: int = _max_shields
 			if _config.buy_upgrade(key_str):
 				_audio.play_weapon_pickup()
 				_glider.set_drones_active(_config.upg_wing_drones > 0)
 				_max_shields = _config.get_max_shields()
+				if _max_shields > prev_max_sh:
+					_shields = mini(_max_shields, _shields + (_max_shields - prev_max_sh))
 				_refresh_hangar_ui()
 				_refresh_menu_ui()
+				_update_hud_ui()
 			else:
 				_audio.play_ui_click()
 		)
@@ -2858,13 +2896,18 @@ func _build_hangar_overlay() -> void:
 		var h_btn := UiBuilder.create_primary_button("ВЫБРАТЬ", 44.0, 13)
 		h_btn.custom_minimum_size = Vector2(132.0, 44.0)
 		h_btn.pressed.connect(func() -> void:
+			var prev_max_sh: int = _max_shields
 			if _config.buy_or_select_hull(h_id):
 				_audio.play_weapon_pickup()
 				_glider.apply_hull_skin(_config.selected_hull, _config.get_hull_barrel_roll_cd_mult())
 				_max_shields = _config.get_max_shields()
-				_shields = mini(_shields, _max_shields)
+				if _max_shields > prev_max_sh:
+					_shields = mini(_max_shields, _shields + (_max_shields - prev_max_sh))
+				else:
+					_shields = mini(_shields, _max_shields)
 				_refresh_hangar_ui()
 				_refresh_menu_ui()
+				_update_hud_ui()
 			else:
 				_audio.play_ui_click()
 		)
@@ -2878,8 +2921,14 @@ func _build_hangar_overlay() -> void:
 		_glider.set_drones_active(false)
 		_max_shields = _config.get_max_shields()
 		_shields = mini(_shields, _max_shields)
+		var base_ammo_mult: float = _config.get_ammo_multiplier()
+		_timer_heavy_plasma = minf(_timer_heavy_plasma, 38.0 * base_ammo_mult)
+		_timer_vulcan = minf(_timer_vulcan, 42.0 * base_ammo_mult)
+		_timer_laser = minf(_timer_laser, 28.0 * base_ammo_mult)
+		_ammo_missiles = mini(_ammo_missiles, int(round(16.0 * base_ammo_mult)))
 		_refresh_hangar_ui()
 		_refresh_menu_ui()
+		_update_hud_ui()
 	)
 	card_vbox.add_child(btn_refund)
 
@@ -2990,8 +3039,9 @@ func _build_settings_overlay() -> void:
 		_config.music_volume = v
 		lbl_mus.text = "%d%%" % int(round(v * 100.0))
 		_audio.apply_volumes(_config.music_volume, _config.sfx_volume)
-		_config.save_data()
+		_settings_dirty_save = true
 	)
+	sl_mus.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
 
 	# 2. Громкость эффектов
 	var row_sfx: Dictionary = UiBuilder.create_slider_row(
@@ -3009,8 +3059,9 @@ func _build_settings_overlay() -> void:
 		_config.sfx_volume = v
 		lbl_sfx.text = "%d%%" % int(round(v * 100.0))
 		_audio.apply_volumes(_config.music_volume, _config.sfx_volume)
-		_config.save_data()
+		_settings_dirty_save = true
 	)
+	sl_sfx.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
 
 	# 3. Чувствительность 3D-маневрирования
 	var row_sens: Dictionary = UiBuilder.create_slider_row(
@@ -3027,8 +3078,9 @@ func _build_settings_overlay() -> void:
 	sl_sens.value_changed.connect(func(v: float) -> void:
 		_config.glider_responsiveness = v
 		lbl_sens.text = "%.2fx" % v
-		_config.save_data()
+		_settings_dirty_save = true
 	)
+	sl_sens.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
 
 	# 4. Угол обзора 3D-камеры (FOV)
 	var row_fov: Dictionary = UiBuilder.create_slider_row(
@@ -3045,8 +3097,9 @@ func _build_settings_overlay() -> void:
 	sl_fov.value_changed.connect(func(v: float) -> void:
 		_config.camera_fov_base = v
 		lbl_fov.text = "%d°" % int(round(v))
-		_config.save_data()
+		_settings_dirty_save = true
 	)
+	sl_fov.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
 
 	# 5. Яркость туманности космоса
 	var row_bg: Dictionary = UiBuilder.create_slider_row(
@@ -3064,8 +3117,9 @@ func _build_settings_overlay() -> void:
 		_config.bg_brightness = v
 		lbl_bg.text = "%d%%" % int(round(v * 100.0))
 		_env3d.set_brightness(v)
-		_config.save_data()
+		_settings_dirty_save = true
 	)
+	sl_bg.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
 
 	# Переключатель качества 3D-эффектов (Glow / MSAA 2x / свет) для экономии батареи и слабых GPU
 	var btn_quality := UiBuilder.create_secondary_button(
@@ -3127,6 +3181,7 @@ func _build_settings_overlay() -> void:
 	var btn_close := UiBuilder.create_primary_button("СОХРАНИТЬ И ЗАКРЫТЬ", 52.0, 18)
 	btn_close.pressed.connect(func() -> void:
 		_audio.play_ui_click()
+		_flush_settings_save()
 		_settings_overlay.visible = false
 	)
 	card_vbox.add_child(btn_close)

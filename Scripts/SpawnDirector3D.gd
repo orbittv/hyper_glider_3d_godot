@@ -34,7 +34,7 @@ func update_spawning(
 	entities_root: Node3D,
 	wave_num: int,
 	forward_speed: float,
-	is_assault_mode: bool,
+	game_mode: GameConfig.GameMode,
 	is_tunnel_mode: bool,
 	has_active_black_hole: bool,
 	has_active_boss: bool = false
@@ -43,6 +43,7 @@ func update_spawning(
 		_update_tunnel_spawns(delta, entities_root, forward_speed)
 		return
 
+	var is_assault_mode: bool = (game_mode == GameConfig.GameMode.ASSAULT)
 	# Умный потолок плотности потока на высоких волнах (при битве с Боссом поток разрежен, чтобы не мешать дуэли)
 	var raw_intensity: float = (1.28 if is_assault_mode else 1.0) * (1.0 + float(wave_num - 1) * 0.075)
 	var meteor_intensity: float = clampf(raw_intensity, 1.0, 2.45) * (0.42 if has_active_boss else 1.0)
@@ -215,7 +216,7 @@ func _spawn_interceptor_squadron(entities_root: Node3D, wave_num: int, forward_s
 		)
 
 
-func spawn_boss_3d(entities_root: Node3D, wave_num: int, forward_speed: float) -> SpaceEntity3D:
+func spawn_boss_3d(entities_root: Node3D, wave_num: int, forward_speed: float, override_boss_index: int = -1) -> SpaceEntity3D:
 	var boss := SpaceEntity3D.new()
 	entities_root.add_child(boss)
 	boss.setup_entity(
@@ -223,7 +224,8 @@ func spawn_boss_3d(entities_root: Node3D, wave_num: int, forward_speed: float) -
 		Vector3(0.0, 1.2, -135.0),
 		forward_speed,
 		3.85,
-		wave_num
+		wave_num,
+		override_boss_index
 	)
 	return boss
 

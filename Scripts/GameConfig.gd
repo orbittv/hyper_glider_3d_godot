@@ -13,6 +13,13 @@ const OVERCLOCK_STEP_COST: int = 350
 const SCORE_PER_BONUS_CRYSTAL: int = 1000
 const DEFAULT_STARTING_CRYSTALS: int = 25
 
+enum GameMode {
+	ARCADE = 0,
+	ASSAULT = 1,
+	BOSS_RUSH = 2,
+	HYPER_SLALOM = 3
+}
+
 const HULL_DEFS: Array[Dictionary] = [
 	{
 		"id": 0,
@@ -52,10 +59,17 @@ var high_quality_3d: bool = true # Glow + MSAA 2x + динамический с�
 
 var high_score_arcade: int = 0
 var high_score_assault: int = 0
+var high_score_boss_rush: int = 0
+var high_score_slalom: int = 0
 var best_wave_arcade: int = 1
 var best_wave_assault: int = 1
+var best_wave_boss_rush: int = 1
+var best_wave_slalom: int = 1
 var saved_wave_arcade: int = 1
 var saved_wave_assault: int = 1
+var saved_wave_boss_rush: int = 1
+var saved_wave_slalom: int = 1
+var last_game_mode: GameMode = GameMode.ARCADE
 
 # Банк Квантовых Кристаллов и уровни 5 систем 3D-апгрейда глайдера (0 .. 5)
 var quantum_crystals: int = DEFAULT_STARTING_CRYSTALS # Стартовый запас кристаллов для первого улучшения в Ангаре
@@ -87,10 +101,18 @@ func load_data() -> void:
 
 	high_score_arcade = maxi(0, int(cfg.get_value("records", "high_score_arcade", 0)))
 	high_score_assault = maxi(0, int(cfg.get_value("records", "high_score_assault", 0)))
+	high_score_boss_rush = maxi(0, int(cfg.get_value("records", "high_score_boss_rush", 0)))
+	high_score_slalom = maxi(0, int(cfg.get_value("records", "high_score_slalom", 0)))
 	best_wave_arcade = maxi(1, int(cfg.get_value("records", "best_wave_arcade", 1)))
 	best_wave_assault = maxi(1, int(cfg.get_value("records", "best_wave_assault", 1)))
+	best_wave_boss_rush = maxi(1, int(cfg.get_value("records", "best_wave_boss_rush", 1)))
+	best_wave_slalom = maxi(1, int(cfg.get_value("records", "best_wave_slalom", 1)))
 	saved_wave_arcade = clampi(int(cfg.get_value("records", "saved_wave_arcade", best_wave_arcade)), 1, best_wave_arcade)
 	saved_wave_assault = clampi(int(cfg.get_value("records", "saved_wave_assault", best_wave_assault)), 1, best_wave_assault)
+	saved_wave_boss_rush = clampi(int(cfg.get_value("records", "saved_wave_boss_rush", best_wave_boss_rush)), 1, best_wave_boss_rush)
+	saved_wave_slalom = clampi(int(cfg.get_value("records", "saved_wave_slalom", best_wave_slalom)), 1, best_wave_slalom)
+	var saved_mode_int: int = clampi(int(cfg.get_value("records", "last_game_mode", int(GameMode.ARCADE))), 0, int(GameMode.HYPER_SLALOM))
+	last_game_mode = saved_mode_int as GameMode
 
 	if cfg.has_section_key("upgrades", "quantum_crystals"):
 		quantum_crystals = maxi(0, int(cfg.get_value("upgrades", "quantum_crystals", DEFAULT_STARTING_CRYSTALS)))
@@ -138,10 +160,17 @@ func save_data() -> void:
 
 	cfg.set_value("records", "high_score_arcade", high_score_arcade)
 	cfg.set_value("records", "high_score_assault", high_score_assault)
+	cfg.set_value("records", "high_score_boss_rush", high_score_boss_rush)
+	cfg.set_value("records", "high_score_slalom", high_score_slalom)
 	cfg.set_value("records", "best_wave_arcade", best_wave_arcade)
 	cfg.set_value("records", "best_wave_assault", best_wave_assault)
+	cfg.set_value("records", "best_wave_boss_rush", best_wave_boss_rush)
+	cfg.set_value("records", "best_wave_slalom", best_wave_slalom)
 	cfg.set_value("records", "saved_wave_arcade", saved_wave_arcade)
 	cfg.set_value("records", "saved_wave_assault", saved_wave_assault)
+	cfg.set_value("records", "saved_wave_boss_rush", saved_wave_boss_rush)
+	cfg.set_value("records", "saved_wave_slalom", saved_wave_slalom)
+	cfg.set_value("records", "last_game_mode", int(last_game_mode))
 
 	cfg.set_value("upgrades", "quantum_crystals", quantum_crystals)
 	cfg.set_value("upgrades", "upg_wave_shield", upg_wave_shield)
@@ -365,57 +394,122 @@ func get_hyper_duration_bonus() -> float:
 	return float(upg_hyper_core) * 0.45
 
 
-func get_high_score(is_assault_mode: bool) -> int:
-	return high_score_assault if is_assault_mode else high_score_arcade
+static func get_mode_title(mode: GameMode) -> String:
+	match mode:
+		GameMode.ASSAULT:
+			return "ГИПЕР-ШТУРМ 3D"
+		GameMode.BOSS_RUSH:
+			return "ОХОТА НА БОССОВ"
+		GameMode.HYPER_SLALOM:
+			return "ГИПЕР-СЛАЛОМ 3D"
+		_:
+			return "КОСМО-РЕЙД 3D"
 
 
-func get_best_wave(is_assault_mode: bool) -> int:
-	return best_wave_assault if is_assault_mode else best_wave_arcade
+func get_high_score(mode: GameMode) -> int:
+	match mode:
+		GameMode.ASSAULT:
+			return high_score_assault
+		GameMode.BOSS_RUSH:
+			return high_score_boss_rush
+		GameMode.HYPER_SLALOM:
+			return high_score_slalom
+		_:
+			return high_score_arcade
 
 
-func get_saved_wave(is_assault_mode: bool) -> int:
-	return saved_wave_assault if is_assault_mode else saved_wave_arcade
+func get_best_wave(mode: GameMode) -> int:
+	match mode:
+		GameMode.ASSAULT:
+			return best_wave_assault
+		GameMode.BOSS_RUSH:
+			return best_wave_boss_rush
+		GameMode.HYPER_SLALOM:
+			return best_wave_slalom
+		_:
+			return best_wave_arcade
 
 
-func set_saved_wave(is_assault_mode: bool, w: int) -> void:
-	var max_w: int = maxi(1, get_best_wave(is_assault_mode))
+func get_saved_wave(mode: GameMode) -> int:
+	match mode:
+		GameMode.ASSAULT:
+			return saved_wave_assault
+		GameMode.BOSS_RUSH:
+			return saved_wave_boss_rush
+		GameMode.HYPER_SLALOM:
+			return saved_wave_slalom
+		_:
+			return saved_wave_arcade
+
+
+func set_saved_wave(mode: GameMode, w: int) -> void:
+	var max_w: int = maxi(1, get_best_wave(mode))
 	var clamped_w: int = clampi(w, 1, max_w)
-	if is_assault_mode:
-		saved_wave_assault = clamped_w
-	else:
-		saved_wave_arcade = clamped_w
+	match mode:
+		GameMode.ASSAULT:
+			saved_wave_assault = clamped_w
+		GameMode.BOSS_RUSH:
+			saved_wave_boss_rush = clamped_w
+		GameMode.HYPER_SLALOM:
+			saved_wave_slalom = clamped_w
+		_:
+			saved_wave_arcade = clamped_w
 	save_data()
 
 
-func update_wave_checkpoint(is_assault_mode: bool, current_w: int) -> void:
+func update_wave_checkpoint(mode: GameMode, current_w: int) -> void:
 	var w: int = maxi(1, current_w)
-	if is_assault_mode:
-		saved_wave_assault = w
-		if w > best_wave_assault:
-			best_wave_assault = w
-	else:
-		saved_wave_arcade = w
-		if w > best_wave_arcade:
-			best_wave_arcade = w
+	match mode:
+		GameMode.ASSAULT:
+			saved_wave_assault = w
+			if w > best_wave_assault:
+				best_wave_assault = w
+		GameMode.BOSS_RUSH:
+			saved_wave_boss_rush = w
+			if w > best_wave_boss_rush:
+				best_wave_boss_rush = w
+		GameMode.HYPER_SLALOM:
+			saved_wave_slalom = w
+			if w > best_wave_slalom:
+				best_wave_slalom = w
+		_:
+			saved_wave_arcade = w
+			if w > best_wave_arcade:
+				best_wave_arcade = w
 	save_data()
 
 
-func register_run_result(is_assault_mode: bool, score: int, wave: int) -> bool:
+func register_run_result(mode: GameMode, score: int, wave: int) -> bool:
 	var is_new_record: bool = false
 	var w: int = maxi(1, wave)
-	if is_assault_mode:
-		saved_wave_assault = w
-		if score > high_score_assault:
-			high_score_assault = score
-			is_new_record = true
-		if w > best_wave_assault:
-			best_wave_assault = w
-	else:
-		saved_wave_arcade = w
-		if score > high_score_arcade:
-			high_score_arcade = score
-			is_new_record = true
-		if w > best_wave_arcade:
-			best_wave_arcade = w
+	match mode:
+		GameMode.ASSAULT:
+			saved_wave_assault = w
+			if score > high_score_assault:
+				high_score_assault = score
+				is_new_record = true
+			if w > best_wave_assault:
+				best_wave_assault = w
+		GameMode.BOSS_RUSH:
+			saved_wave_boss_rush = w
+			if score > high_score_boss_rush:
+				high_score_boss_rush = score
+				is_new_record = true
+			if w > best_wave_boss_rush:
+				best_wave_boss_rush = w
+		GameMode.HYPER_SLALOM:
+			saved_wave_slalom = w
+			if score > high_score_slalom:
+				high_score_slalom = score
+				is_new_record = true
+			if w > best_wave_slalom:
+				best_wave_slalom = w
+		_:
+			saved_wave_arcade = w
+			if score > high_score_arcade:
+				high_score_arcade = score
+				is_new_record = true
+			if w > best_wave_arcade:
+				best_wave_arcade = w
 	save_data()
 	return is_new_record

@@ -52,6 +52,7 @@ var fire_cooldown: float = 1.4
 var fire_interval: float = 1.6
 var spawn_origin_xy: Vector2 = Vector2.ZERO
 var attack_counter: int = 0
+var is_boss_minion: bool = false
 var sniper_aim_pos: Vector3 = Vector3.ZERO
 var boss_aim_points: Array[Vector3] = []
 
@@ -562,10 +563,13 @@ func setup_entity(
 	start_pos: Vector3,
 	forward_vel_z: float,
 	scale_radius: float = 1.6,
-	wave_num: int = 1
+	wave_num: int = 1,
+	override_boss_index: int = -1
 ) -> void:
 	_ensure_shared_assets()
 	kind = p_kind
+	is_boss_minion = false
+	sniper_aim_pos = Vector3.ZERO
 	position = start_pos
 	radius = scale_radius
 	velocity = Vector3(randf_range(-1.2, 1.2), randf_range(-0.9, 0.9), forward_vel_z)
@@ -634,7 +638,7 @@ func setup_entity(
 			score_value = 180
 			_build_boost_ring_visual()
 		Kind.ENEMY_BOSS_3D:
-			var boss_idx: int = maxi(0, (wave_num / 3) - 1)
+			var boss_idx: int = override_boss_index if override_boss_index >= 0 else maxi(0, (wave_num / 3) - 1)
 			boss_tier = 1 + (boss_idx / 4)
 			var arch_idx: int = posmod(boss_idx, 4)
 			# Мягкий потолок прироста HP после 24-й волны, но выше темп атак и престиж-тир MK-II / MK-III...
@@ -973,6 +977,8 @@ func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_
 						boss_aim_points.append(glider_pos)
 					if boss_aim_points.size() > beam_count:
 						boss_aim_points.resize(beam_count)
+				elif not boss_aim_points.is_empty():
+					boss_aim_points.clear()
 				var pulse_w: float = 2.05 if (fire_cooldown < 0.26 and int(age * 36.0) % 2 == 0) else 1.15
 				for b_i: int in range(_boss_sight_insts.size()):
 					var s_inst: MeshInstance3D = _boss_sight_insts[b_i]
@@ -1037,6 +1043,8 @@ func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_
 				var muzzle_w: Vector3 = global_position + Vector3(0.0, 0.05, 1.5)
 				var pulse_w: float = 1.85 if (fire_cooldown < 0.25 and int(age * 36.0) % 2 == 0) else 1.0
 				FxManager3D.orient_cylinder_between(_sniper_sight_inst, muzzle_w, sniper_aim_pos, pulse_w, 0.5)
+			else:
+				sniper_aim_pos = Vector3.ZERO
 		return position.z < 18.0
 
 	# Поведение 3D Катера-Перехватчика (маневрирует по синусоиде навстречу глайдеру)
