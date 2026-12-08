@@ -56,6 +56,8 @@ var is_boss_minion: bool = false
 var sniper_aim_pos: Vector3 = Vector3.ZERO
 var boss_aim_points: Array[Vector3] = []
 
+const BOSS_WARP_DURATION: float = 0.68
+
 var _visual_root: Node3D
 var _rock_mesh_inst: MeshInstance3D
 var _plasma_core_inst: MeshInstance3D
@@ -65,6 +67,7 @@ var _boss_aux_nodes: Array[Node3D] = []
 var _boss_sight_insts: Array[MeshInstance3D] = []
 var _boss_dash_target: Vector2 = Vector2.ZERO
 var _boss_dash_timer: float = 0.0
+var _boss_warp_timer: float = 0.0
 var _hit_flash_timer: float = 0.0
 var _hit_flash_cd: float = 0.0
 var _base_rock_mat: Material
@@ -570,6 +573,7 @@ func setup_entity(
 	kind = p_kind
 	is_boss_minion = false
 	sniper_aim_pos = Vector3.ZERO
+	_boss_warp_timer = 0.0
 	position = start_pos
 	radius = scale_radius
 	velocity = Vector3(randf_range(-1.2, 1.2), randf_range(-0.9, 0.9), forward_vel_z)
@@ -687,7 +691,9 @@ func setup_entity(
 				fire_interval = maxf(0.88, 1.42 * tier_fire_mult)
 				fire_cooldown = 1.20
 			hp = max_hp
+			_boss_warp_timer = BOSS_WARP_DURATION
 			_build_boss_3d_visual()
+			_visual_root.scale = Vector3(0.42, 0.42, 3.35)
 		Kind.ORB_QUANTUM_CRYSTAL:
 			radius = 1.0
 			velocity = Vector3(randf_range(-2.2, 2.2), randf_range(-1.6, 1.6), forward_vel_z * 0.9)
@@ -780,6 +786,7 @@ func _build_sniper_visual() -> void:
 		_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 0.95, 0.0, -0.1), Vector3(0.62, 1.0, 1.15), Vector3(0.0, side * 28.0, -side * 18.0))
 	_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 1.45, Vector3(90.0, 0.0, 0.0))
 	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3(0.0, 0.08, 0.55), Vector3.ONE * 0.95)
+	_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_phantom_neon, Vector3(0.0, 0.0, -1.05), Vector3(0.55, 0.48, 1.25))
 
 	# Луч лазерного целеуказателя Снайпера (ориентируется в мировых координатах на глайдера)
 	_sniper_sight_inst = _add_mesh_part(self, _sniper_sight_mesh, _mat_sniper_sight)
@@ -799,6 +806,8 @@ func _build_interceptor_visual() -> void:
 	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, -0.2))
 	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.05, 0.32), Vector3(0.96, 0.45, 0.22))
 	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3(0.0, 0.14, 0.25), Vector3.ONE * 0.85)
+	for side_th: float in [-0.42, 0.42]:
+		_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_enemy_neon, Vector3(side_th, 0.0, -0.82), Vector3(0.45, 0.38, 1.05))
 
 
 func _build_boss_3d_visual() -> void:
@@ -859,6 +868,17 @@ func _build_boss_3d_visual() -> void:
 			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.5, 2.2, 2.2))
 			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3.ZERO, Vector3.ONE * 2.8)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 4.2)
+
+	# Реактивные плазменные ядра кормовых двигателей 3D-Босса (-Z)
+	var boss_thruster_mat: StandardMaterial3D = _mat_enemy_neon
+	if boss_archetype == BossArchetype.PHANTOM_SNIPER:
+		boss_thruster_mat = _mat_boss_phantom_neon
+	elif boss_archetype == BossArchetype.SWARM_CARRIER:
+		boss_thruster_mat = _mat_boss_carrier_neon
+	elif boss_archetype == BossArchetype.OMEGA_DREADNOUGHT:
+		boss_thruster_mat = _mat_boss_omega_neon
+	for side_bt: float in [-1.65, 1.65]:
+		_add_mesh_part(_visual_root, _orb_sphere_mesh, boss_thruster_mat, Vector3(side_bt, 0.0, -1.95), Vector3(1.05, 0.88, 2.25))
 
 
 func is_meteor() -> bool:
@@ -949,11 +969,25 @@ func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_
 			_visual_root.rotation.z += delta * 2.2
 		return position.z < 16.0
 
-	# Поведение тяжёлых 3D Боссов (4 уникальных архетипа движения и телеграфирования атак!)
+	# Поведение тяжёлых 3D Боссов (4 уникальных архетипа движения + 3D Warp-In выход из гиперпространства!)
 	if kind == Kind.ENEMY_BOSS_3D:
 		var hover_z: float = -38.0 if boss_archetype == BossArchetype.PHANTOM_SNIPER else -34.0
-		if position.z < hover_z:
-			position.z = minf(hover_z, position.z + velocity.z * speed_mult * delta)
+		if _boss_warp_timer > 0.0:
+			_boss_warp_timer = maxf(0.0, _boss_warp_timer - delta)
+			var wt: float = 1.0 - (_boss_warp_timer / BOSS_WARP_DURATION)
+			var ease_w: float = 1.0 - pow(1.0 - wt, 3.0)
+			position.z = maxf(position.z, lerpf(-135.0, hover_z, ease_w))
+			if _visual_root != null:
+				_visual_root.scale = Vector3(
+					lerpf(0.42, 1.0, ease_w),
+					lerpf(0.42, 1.0, ease_w),
+					lerpf(3.35, 1.0, ease_w)
+				)
+		else:
+			if _visual_root != null and _visual_root.scale != Vector3.ONE:
+				_visual_root.scale = Vector3.ONE
+			if position.z < hover_z:
+				position.z = minf(hover_z, position.z + velocity.z * speed_mult * delta)
 
 		var spd: float = 1.65 if boss_enraged else 1.05
 		match boss_archetype:

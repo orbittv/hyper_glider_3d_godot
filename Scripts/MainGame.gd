@@ -62,8 +62,12 @@ var _combo_timer: float = 0.0
 var _stat_destroyed: int = 0
 var _stat_grazes: int = 0
 var _stat_deflects: int = 0
+var _stat_clean_waves: int = 0
 var _max_combo_reached: int = 1
 var _boost_fov_kick: float = 0.0
+var _boss_cinematic_timer: float = 0.0
+var _wave_took_damage: bool = false
+var _last_clean_bonus_wave: int = 0
 var _combo_pop_timer: float = 0.0
 var _bar_boss_trail: ProgressBar
 var _boss_bar_trail_val: float = 100.0
@@ -547,6 +551,8 @@ func _try_perform_barrel_roll(dir_sign: float) -> void:
 	if _glider != null and _glider.trigger_barrel_roll(dir_sign):
 		_audio.play_graze(_combo)
 		_trigger_edge_flash(Color(0.28, 0.96, 1.0), 0.42)
+		if _fx3d != null:
+			_fx3d.spawn_warp_shockwave(_glider.global_position, Color(0.32, 0.98, 1.0), 0.75, 2.85, 0.36, 8.0)
 
 
 func _set_glider_target_from_screen(screen_pos: Vector2) -> void:
@@ -666,6 +672,9 @@ func _update_gameplay_3d(delta: float) -> void:
 		if _banner_timer <= 0.0 and _lbl_banner != null:
 			_lbl_banner.visible = false
 
+	if _boss_cinematic_timer > 0.0:
+		_boss_cinematic_timer = maxf(0.0, _boss_cinematic_timer - delta)
+
 	# Прогресс волны (при активном 3D-Боссе или летящей Чёрной дыре перед боссовой волной ждём завершения!)
 	var has_boss: bool = is_instance_valid(_active_boss) and not _active_boss.is_destroyed and not _active_boss.is_queued_for_deletion()
 	var active_bh: bool = _has_active_black_hole()
@@ -673,6 +682,8 @@ func _update_gameplay_3d(delta: float) -> void:
 		_wave_timer += delta
 		var next_is_boss: bool = ((_wave + 1) % 3 == 0)
 		if _wave_timer >= _wave_duration and not (next_is_boss and active_bh):
+			_try_award_clean_sector_bonus(false)
+			_wave_took_damage = false
 			_wave_timer = 0.0
 			_wave += 1
 			_config.update_wave_checkpoint(_game_mode, _wave)
@@ -774,6 +785,8 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 		target_fov += 11.0
 	_boost_fov_kick = move_toward(_boost_fov_kick, 0.0, delta * 14.0)
 	target_fov += _boost_fov_kick
+	if _boss_cinematic_timer > 0.0:
+		target_fov += sin((_boss_cinematic_timer / 1.20) * PI) * 4.5
 
 	# Адаптируем вертикальный FOV под вытянутые экраны смартфонов (20:9, _view_h > 960), чтобы ширина 3D-коридора всегда совпадала с экраном
 	var aspect_scale: float = clampf(_view_h / 960.0, 1.0, 1.45)
@@ -784,8 +797,23 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 	_cam_current_fov = lerpf(_cam_current_fov, target_fov, clampf(delta * 5.5, 0.0, 1.0))
 	_camera.fov = _cam_current_fov
 
-	# Плавное следование камеры сзади и сверху за 3D-глайдером
 	var g_pos: Vector3 = _glider.position
+	if _state == GameState.MENU:
+		# Панорамная шоукейс-камера в Меню и Ангаре: плавный 3D-полуоблёт парящего глайдера и его обвеса
+		var menu_t: float = float(Time.get_ticks_msec()) * 0.00055
+		var orbit_ang: float = sin(menu_t) * 0.76
+		var orbit_dist: float = 7.35
+		var menu_cam_pos := Vector3(
+			g_pos.x + sin(orbit_ang) * orbit_dist,
+			g_pos.y + 2.35 + cos(menu_t * 1.3) * 0.42,
+			g_pos.z + cos(orbit_ang) * orbit_dist
+		)
+		_camera.position = _camera.position.lerp(menu_cam_pos, clampf(delta * 4.5, 0.0, 1.0))
+		_camera.look_at(g_pos + Vector3(0.0, 0.06, -0.55), Vector3.UP)
+		_camera.rotation.z = lerpf(_camera.rotation.z, -_glider.current_vel.x * 0.010, clampf(delta * 5.0, 0.0, 1.0))
+		return
+
+	# Плавное следование камеры сзади и сверху за 3D-глайдером в бою
 	var desired_cam_pos := Vector3(
 		g_pos.x * 0.56,
 		g_pos.y * 0.46 + 3.35,
@@ -1191,6 +1219,7 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 
 	if is_boss:
 		_audio.play_boss_explode()
+		_try_award_clean_sector_bonus(true)
 		# Каскадная тройная вспышка взрыва Босса + эпичный микро-хитстоп + вибрация
 		_fx3d.spawn_meteor_explosion(pos + Vector3(-2.8, 0.6, 0.0), rad * 0.65, exp_col, true)
 		_fx3d.spawn_meteor_explosion(pos + Vector3(2.8, -0.5, 0.0), rad * 0.65, exp_col, true)
@@ -1573,6 +1602,7 @@ func _damage_glider_shield(hit_pos: Vector3) -> void:
 		return
 
 	_shields -= 1
+	_wave_took_damage = true
 	_combo = 1
 	_glider.trigger_shield_flash(true)
 	_audio.play_shield_hit()
@@ -1591,6 +1621,26 @@ func _damage_glider_shield(hit_pos: Vector3) -> void:
 	if _shields < 0:
 		_shields = 0
 		_trigger_game_over()
+
+
+func _try_award_clean_sector_bonus(is_boss_duel: bool) -> void:
+	if _wave_took_damage or _last_clean_bonus_wave == _wave:
+		return
+	_last_clean_bonus_wave = _wave
+	_stat_clean_waves += 1
+	var bonus_cr: int = 3 if is_boss_duel else 2
+	var bonus_pts: int = _scale_score((600 if is_boss_duel else 350) * maxi(1, _combo))
+	_score += bonus_pts
+	_award_crystals(bonus_cr, false)
+	_add_hyper_charge(14.0)
+	_trigger_edge_flash(Color(0.26, 1.0, 0.74), 0.55)
+	var tag: String = "БЕЗУПРЕЧНАЯ ДУЭЛЬ" if is_boss_duel else "ЧИСТАЯ ВОЛНА"
+	if _glider != null:
+		_spawn_floating_3d_text(
+			_glider.global_position + Vector3(0.0, 1.35, -1.8),
+			"%s +%d • +%d КР!" % [tag, bonus_pts, bonus_cr],
+			Color(0.30, 1.0, 0.78)
+		)
 
 
 func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
@@ -1778,6 +1828,7 @@ func _update_floating_labels(delta: float) -> void:
 func _clear_world_entities() -> void:
 	Engine.time_scale = 1.0
 	_slowmo_timer = 0.0
+	_boss_cinematic_timer = 0.0
 	_frame_entities.clear()
 	for c: Node in _entities_root.get_children():
 		c.queue_free()
@@ -1832,6 +1883,13 @@ func _spawn_wave_boss() -> void:
 		if fill_sb != null:
 			fill_sb.bg_color = Color(b_col.r, b_col.g, b_col.b, 0.98)
 	_audio.play_boss_warning()
+	_boss_cinematic_timer = 1.20
+	_cam_shake = maxf(_cam_shake, 0.48)
+	var hover_z: float = -38.0 if _active_boss.boss_archetype == SpaceEntity3D.BossArchetype.PHANTOM_SNIPER else -34.0
+	if _fx3d != null:
+		_fx3d.spawn_warp_shockwave(Vector3(0.0, 1.2, hover_z), b_col, 1.4, 8.6, 0.64, 0.0)
+	if _config.vibration_enabled and DisplayServer.get_name() != "headless":
+		Input.vibrate_handheld(65)
 	_show_banner("ВНИМАНИЕ! В СЕКТОРЕ " + _active_boss.boss_title + "!", b_col.lightened(0.18), 3.4)
 
 
@@ -1862,8 +1920,12 @@ func _start_new_run() -> void:
 	_stat_destroyed = 0
 	_stat_grazes = 0
 	_stat_deflects = 0
+	_stat_clean_waves = 0
 	_max_combo_reached = 1
-	_boost_fov_kick = 0.0
+	_boost_fov_kick = 9.5
+	_boss_cinematic_timer = 0.0
+	_wave_took_damage = false
+	_last_clean_bonus_wave = 0
 	_combo_pop_timer = 0.0
 	_boss_bar_trail_val = 100.0
 	_hyper_charge = 0.0
@@ -1892,6 +1954,8 @@ func _start_new_run() -> void:
 
 	_close_all_modals()
 	_hud_root.visible = true
+	if _fx3d != null:
+		_fx3d.spawn_warp_shockwave(Vector3(0.0, 0.0, 1.4), Color(0.28, 1.0, 0.82), 0.70, 3.55, 0.44, 18.0)
 
 	if _wave % 3 == 0:
 		_spawn_wave_boss()
@@ -1937,7 +2001,8 @@ func _trigger_game_over() -> void:
 		+ "СЧЁТ: %d%s\n" % [_score, rec_tag]
 		+ "ДОСТИГНУТА ВОЛНА: %d\n" % _wave
 		+ "ЛУЧШИЙ РЕКОРД: %d\n" % _config.get_high_score(_game_mode)
-		+ "УНИЧТОЖЕНО: %d • НА ГРАНИ: %d • РИКОШЕТОВ: %d • МАКС. КОМБО: x%d\n\n" % [_stat_destroyed, _stat_grazes, _stat_deflects, _max_combo_reached]
+		+ "УНИЧТОЖЕНО: %d • НА ГРАНИ: %d • РИКОШЕТОВ: %d\n" % [_stat_destroyed, _stat_grazes, _stat_deflects]
+		+ "ЧИСТЫХ ВОЛН: %d • МАКС. КОМБО: x%d\n\n" % [_stat_clean_waves, _max_combo_reached]
 		+ "СОБРАНО КВАНТОВЫХ КРИСТАЛЛОВ: +%d" % earned_credits
 	)
 	_gameover_overlay.visible = true

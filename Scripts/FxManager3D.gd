@@ -312,7 +312,41 @@ func spawn_engine_wake_ring(world_pos: Vector3, col: Color) -> void:
 		"age": 0.0,
 		"duration": 0.34,
 		"start_scale": 0.42,
-		"end_scale": 0.95
+		"end_scale": 0.95,
+		"drift_z": 26.0,
+		"alpha": 0.45
+	})
+
+
+## Расширяющееся 3D ударное / вихревое кольцо (выход Босса из гиперпространства, старт 360°-Бочки, рывок со старта)
+func spawn_warp_shockwave(
+	world_pos: Vector3,
+	col: Color,
+	start_scale: float = 0.8,
+	end_scale: float = 5.5,
+	duration: float = 0.48,
+	drift_z: float = 0.0
+) -> void:
+	_ensure_meshes()
+	var pair: Dictionary = _acquire_fx_node(_ring_mesh)
+	var ring := pair["node"] as MeshInstance3D
+	var mat := pair["mat"] as StandardMaterial3D
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.72)
+	ring.position = world_pos
+	ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	ring.scale = Vector3.ONE * start_scale
+
+	_effects.append({
+		"type": FxType.WAKE_RING,
+		"node": ring,
+		"mat": mat,
+		"color": col,
+		"age": 0.0,
+		"duration": maxf(0.08, duration),
+		"start_scale": start_scale,
+		"end_scale": end_scale,
+		"drift_z": drift_z,
+		"alpha": 0.72
 	})
 
 
@@ -380,13 +414,14 @@ func update_effects(delta: float) -> void:
 					var ca: Color = fx["color"]
 					mat_a.albedo_color = Color(ca.r, ca.g, ca.b, (1.0 - t) * 0.92)
 			FxType.WAKE_RING:
-				node.position.z += 26.0 * delta
+				node.position.z += float(fx.get("drift_z", 26.0)) * delta
 				var sw: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), t)
 				node.scale = Vector3.ONE * sw
 				var mat_w := fx.get("mat") as StandardMaterial3D
 				if mat_w != null:
 					var cw: Color = fx["color"]
-					mat_w.albedo_color = Color(cw.r, cw.g, cw.b, (1.0 - t) * 0.45)
+					var base_a: float = float(fx.get("alpha", 0.45))
+					mat_w.albedo_color = Color(cw.r, cw.g, cw.b, (1.0 - t) * base_a)
 			FxType.WING_TRAIL:
 				node.position.z += 24.0 * delta
 				var mat_wt := fx.get("mat") as StandardMaterial3D

@@ -41,6 +41,15 @@ var _hull_tail_color: Color = Color(0.55, 0.18, 0.98, 1.0)
 var _barrel_roll_cd_mult: float = 1.0
 var _wingtip_beacon_left: Node3D
 var _wingtip_beacon_right: Node3D
+var _gun_left: MeshInstance3D
+var _gun_right: MeshInstance3D
+var _gun_recoil: float = 0.0
+var _active_hull_id: int = 0
+var _kit_quantum: Node3D
+var _kit_apex: Node3D
+var _kit_titan: Node3D
+var _kit_omega: Node3D
+var _omega_halo_ring: MeshInstance3D
 
 const BARREL_ROLL_DURATION: float = 0.48
 const BARREL_ROLL_COOLDOWN: float = 1.30
@@ -248,20 +257,26 @@ func _build_glider_3d_model() -> void:
 	fin_tip_r.position = Vector3(0.0, 0.38, 0.0)
 	fin_r.add_child(fin_tip_r)
 
-	# 6. Оружейные плазменные стволы под крыльями
+	# 6. Оружейные плазменные стволы под крыльями (с визуальным ходом отдачи при стрельбе)
 	var gun_cyl := CylinderMesh.new()
 	gun_cyl.top_radius = 0.07
 	gun_cyl.bottom_radius = 0.10
 	gun_cyl.height = 1.25
 	gun_cyl.radial_segments = 8
 
-	for side: float in [-1.05, 1.05]:
-		var gun := MeshInstance3D.new()
-		gun.mesh = gun_cyl
-		gun.material_override = mat_dark_armor
-		gun.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-		gun.position = Vector3(side, -0.14, -0.58)
-		_hull_root.add_child(gun)
+	_gun_left = MeshInstance3D.new()
+	_gun_left.mesh = gun_cyl
+	_gun_left.material_override = mat_dark_armor
+	_gun_left.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_gun_left.position = Vector3(-1.05, -0.14, -0.58)
+	_hull_root.add_child(_gun_left)
+
+	_gun_right = MeshInstance3D.new()
+	_gun_right.mesh = gun_cyl
+	_gun_right.material_override = mat_dark_armor
+	_gun_right.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	_gun_right.position = Vector3(1.05, -0.14, -0.58)
+	_hull_root.add_child(_gun_right)
 
 	# 7. Двойные реактивные сопла сзади (+Z) и факелы плазмы
 	var nozzle_cyl := CylinderMesh.new()
@@ -333,6 +348,136 @@ func _build_glider_3d_model() -> void:
 	_muzzle_light.omni_range = 5.2
 	_muzzle_light.position = Vector3(0.0, 0.12, -1.95)
 	_hull_root.add_child(_muzzle_light)
+
+	_build_hull_geometry_kits()
+
+
+func _build_hull_geometry_kits() -> void:
+	# Корпус 0 («КВАНТ-СТРАЖ»): чистый классический хребет-гребень с неоновой кромкой
+	_kit_quantum = Node3D.new()
+	_hull_root.add_child(_kit_quantum)
+	var spine_box := BoxMesh.new()
+	spine_box.size = Vector3(0.11, 0.14, 1.18)
+	var spine_mi := MeshInstance3D.new()
+	spine_mi.mesh = spine_box
+	spine_mi.material_override = _mat_dark_armor
+	spine_mi.position = Vector3(0.0, 0.24, 0.42)
+	_kit_quantum.add_child(spine_mi)
+	var spine_neon_box := BoxMesh.new()
+	spine_neon_box.size = Vector3(0.06, 0.05, 1.12)
+	var spine_neon := MeshInstance3D.new()
+	spine_neon.mesh = spine_neon_box
+	spine_neon.material_override = _wing_strip_mat
+	spine_neon.position = Vector3(0.0, 0.32, 0.42)
+	_kit_quantum.add_child(spine_neon)
+
+	# Корпус 1 («АПЕКС-ПЕРЕХВАТЧИК»): носовые ПГО-канарды и сдвоенные скоростные кили-лезвия
+	_kit_apex = Node3D.new()
+	_kit_apex.visible = false
+	_hull_root.add_child(_kit_apex)
+	var canard_box := BoxMesh.new()
+	canard_box.size = Vector3(0.86, 0.07, 0.34)
+	var canard_strip_box := BoxMesh.new()
+	canard_strip_box.size = Vector3(0.82, 0.04, 0.08)
+	var speed_fin_box := BoxMesh.new()
+	speed_fin_box.size = Vector3(0.07, 0.54, 0.72)
+	for side_a: float in [-1.0, 1.0]:
+		var canard := MeshInstance3D.new()
+		canard.mesh = canard_box
+		canard.material_override = _mat_hull
+		canard.position = Vector3(side_a * 0.62, -0.01, -1.34)
+		canard.rotation_degrees = Vector3(0.0, -side_a * 28.0, -side_a * 8.0)
+		_kit_apex.add_child(canard)
+
+		var c_strip := MeshInstance3D.new()
+		c_strip.mesh = canard_strip_box
+		c_strip.material_override = _wing_strip_mat
+		c_strip.position = Vector3(0.0, 0.03, -0.15)
+		canard.add_child(c_strip)
+
+		var s_fin := MeshInstance3D.new()
+		s_fin.mesh = speed_fin_box
+		s_fin.material_override = _mat_dark_armor
+		s_fin.position = Vector3(side_a * 0.26, 0.38, 0.24)
+		s_fin.rotation_degrees = Vector3(-20.0, 0.0, -side_a * 8.0)
+		_kit_apex.add_child(s_fin)
+
+	# Корпус 2 («КРЕЙСЕР ТИТАН»): тяжёлые боковые броне-спонсоны и спинной купольный эмиттер щита
+	_kit_titan = Node3D.new()
+	_kit_titan.visible = false
+	_hull_root.add_child(_kit_titan)
+	var sponson_box := BoxMesh.new()
+	sponson_box.size = Vector3(0.42, 0.26, 1.54)
+	var sponson_trim := BoxMesh.new()
+	sponson_trim.size = Vector3(0.10, 0.08, 1.46)
+	for side_t: float in [-1.0, 1.0]:
+		var sp := MeshInstance3D.new()
+		sp.mesh = sponson_box
+		sp.material_override = _mat_dark_armor
+		sp.position = Vector3(side_t * 0.78, 0.11, -0.04)
+		_kit_titan.add_child(sp)
+
+		var sp_neon := MeshInstance3D.new()
+		sp_neon.mesh = sponson_trim
+		sp_neon.material_override = _wing_strip_mat
+		sp_neon.position = Vector3(side_t * 0.17, 0.14, 0.0)
+		sp.add_child(sp_neon)
+
+	var dome_em_mesh := SphereMesh.new()
+	dome_em_mesh.radius = 0.23
+	dome_em_mesh.height = 0.34
+	dome_em_mesh.radial_segments = 12
+	dome_em_mesh.rings = 6
+	var dome_em := MeshInstance3D.new()
+	dome_em.mesh = dome_em_mesh
+	dome_em.material_override = _mat_cockpit
+	dome_em.position = Vector3(0.0, 0.25, 0.36)
+	_kit_titan.add_child(dome_em)
+
+	var dome_ring_mesh := TorusMesh.new()
+	dome_ring_mesh.inner_radius = 0.25
+	dome_ring_mesh.outer_radius = 0.33
+	dome_ring_mesh.rings = 16
+	dome_ring_mesh.ring_segments = 8
+	var dome_ring := MeshInstance3D.new()
+	dome_ring.mesh = dome_ring_mesh
+	dome_ring.material_override = _wing_strip_mat
+	dome_ring.position = Vector3(0.0, 0.28, 0.36)
+	_kit_titan.add_child(dome_ring)
+
+	# Корпус 3 («ФАНТОМ ОМЕГА»): хищные внешние стреловидные перья крыльев и парящее кольцо сингулярности
+	_kit_omega = Node3D.new()
+	_kit_omega.visible = false
+	_hull_root.add_child(_kit_omega)
+	var scythe_box := BoxMesh.new()
+	scythe_box.size = Vector3(0.92, 0.07, 0.40)
+	var scythe_neon_box := BoxMesh.new()
+	scythe_neon_box.size = Vector3(0.88, 0.05, 0.09)
+	for side_o: float in [-1.0, 1.0]:
+		var scythe := MeshInstance3D.new()
+		scythe.mesh = scythe_box
+		scythe.material_override = _mat_hull
+		scythe.position = Vector3(side_o * 2.15, 0.12, -0.22)
+		scythe.rotation_degrees = Vector3(0.0, side_o * 34.0, -side_o * 14.0)
+		_kit_omega.add_child(scythe)
+
+		var sc_neon := MeshInstance3D.new()
+		sc_neon.mesh = scythe_neon_box
+		sc_neon.material_override = _wing_strip_mat
+		sc_neon.position = Vector3(0.0, 0.04, -0.17)
+		scythe.add_child(sc_neon)
+
+	var halo_torus := TorusMesh.new()
+	halo_torus.inner_radius = 0.44
+	halo_torus.outer_radius = 0.53
+	halo_torus.rings = 20
+	halo_torus.ring_segments = 8
+	_omega_halo_ring = MeshInstance3D.new()
+	_omega_halo_ring.mesh = halo_torus
+	_omega_halo_ring.material_override = _wing_strip_mat
+	_omega_halo_ring.position = Vector3(0.0, 0.56, 0.22)
+	_omega_halo_ring.rotation_degrees = Vector3(16.0, 0.0, 0.0)
+	_kit_omega.add_child(_omega_halo_ring)
 
 
 func _build_shield_dome() -> void:
@@ -482,6 +627,11 @@ func reset_glider() -> void:
 	_barrel_roll_timer = 0.0
 	_barrel_roll_cd = 0.0
 	_roll_ready_flash = 0.0
+	_gun_recoil = 0.0
+	if _gun_left != null:
+		_gun_left.position.z = -0.58
+	if _gun_right != null:
+		_gun_right.position.z = -0.58
 	hide_quantum_laser()
 
 
@@ -563,6 +713,20 @@ func apply_hull_skin(hull_id: int, barrel_cd_mult: float = 1.0) -> void:
 	if _wing_strip_mat != null:
 		_wing_strip_mat.albedo_color = neon_c
 
+	_active_hull_id = clampi(hull_id, 0, 3)
+	if _kit_quantum != null:
+		_kit_quantum.visible = (_active_hull_id == 0)
+	if _kit_apex != null:
+		_kit_apex.visible = (_active_hull_id == 1)
+	if _kit_titan != null:
+		_kit_titan.visible = (_active_hull_id == 2)
+	if _kit_omega != null:
+		_kit_omega.visible = (_active_hull_id == 3)
+
+
+func get_active_hull_kit_index() -> int:
+	return _active_hull_id
+
 
 func set_dynamic_lights_enabled(enabled: bool) -> void:
 	if _engine_light != null:
@@ -579,6 +743,7 @@ func trigger_shield_flash(is_damage: bool = true) -> void:
 
 func trigger_muzzle_flash(is_heavy: bool = false) -> void:
 	_muzzle_flash_energy = 2.2 if is_heavy else 1.25
+	_gun_recoil = maxf(_gun_recoil, 0.24 if is_heavy else 0.11)
 	if _muzzle_light != null:
 		_muzzle_light.light_color = Color(0.25, 1.0, 0.62) if is_heavy else Color(0.20, 0.94, 1.0)
 		_muzzle_light.light_energy = _muzzle_flash_energy
@@ -684,6 +849,16 @@ func update_glider(
 		_muzzle_flash_energy = maxf(0.0, _muzzle_flash_energy - delta * 14.0)
 		if _muzzle_light != null:
 			_muzzle_light.light_energy = _muzzle_flash_energy
+
+	if _gun_recoil > 0.0:
+		_gun_recoil = move_toward(_gun_recoil, 0.0, delta * 1.45)
+		if _gun_left != null:
+			_gun_left.position.z = -0.58 + _gun_recoil
+		if _gun_right != null:
+			_gun_right.position.z = -0.58 + _gun_recoil
+
+	if _kit_omega != null and _kit_omega.visible and _omega_halo_ring != null:
+		_omega_halo_ring.rotate_object_local(Vector3.UP, delta * 2.4)
 
 	# Цвет неоновых кромок крыльев
 	if _wing_strip_mat != null:
