@@ -406,6 +406,18 @@ static func get_mode_title(mode: GameMode) -> String:
 			return "КОСМО-РЕЙД 3D"
 
 
+static func get_mode_subtitle(mode: GameMode) -> String:
+	match mode:
+		GameMode.ASSAULT:
+			return "Экстремальный поток: +22% скорость и плотность угроз"
+		GameMode.BOSS_RUSH:
+			return "Серия дуэлей со всеми 3D-Боссами и туннелями снабжения"
+		GameMode.HYPER_SLALOM:
+			return "Скоростной пилотаж сквозь трассу Колец Ускорения"
+		_:
+			return "Классический рейд сквозь сектора, чёрные дыры и боссов"
+
+
 func get_high_score(mode: GameMode) -> int:
 	match mode:
 		GameMode.ASSAULT:

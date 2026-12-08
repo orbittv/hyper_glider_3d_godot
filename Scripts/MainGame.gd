@@ -63,6 +63,7 @@ var _stat_destroyed: int = 0
 var _stat_grazes: int = 0
 var _stat_deflects: int = 0
 var _stat_clean_waves: int = 0
+var _stat_rings: int = 0
 var _max_combo_reached: int = 1
 var _boost_fov_kick: float = 0.0
 var _boss_cinematic_timer: float = 0.0
@@ -141,8 +142,11 @@ var _bar_hyper: ProgressBar
 var _menu_overlay: Control
 var _lbl_menu_records: Label
 var _lbl_menu_credits: Label
+var _lbl_mode_desc: Label
 var _btn_mode_arcade: Button
 var _btn_mode_assault: Button
+var _btn_mode_boss_rush: Button
+var _btn_mode_slalom: Button
 var _btn_wave_prev: Button
 var _btn_wave_next: Button
 var _btn_start_launch: Button
@@ -194,8 +198,6 @@ func _ready() -> void:
 	_config = GameConfig.new()
 	_config.load_data()
 	_game_mode = _config.last_game_mode
-	if _game_mode != GameConfig.GameMode.ARCADE and _game_mode != GameConfig.GameMode.ASSAULT:
-		_game_mode = GameConfig.GameMode.ARCADE
 
 	_audio = SynthAudioController.new()
 	add_child(_audio)
@@ -678,7 +680,17 @@ func _update_gameplay_3d(delta: float) -> void:
 	# Прогресс волны (при активном 3D-Боссе или летящей Чёрной дыре перед боссовой волной ждём завершения!)
 	var has_boss: bool = is_instance_valid(_active_boss) and not _active_boss.is_destroyed and not _active_boss.is_queued_for_deletion()
 	var active_bh: bool = _has_active_black_hole()
-	if not is_tunnel and not has_boss:
+	if _game_mode == GameConfig.GameMode.BOSS_RUSH:
+		if not is_tunnel and not has_boss and not active_bh:
+			_wave_timer += delta
+			if _wave_timer >= 1.6:
+				_wave_took_damage = false
+				_wave_timer = 0.0
+				_wave += 1
+				_config.update_wave_checkpoint(_game_mode, _wave)
+				_spawn_wave_boss()
+				has_boss = true
+	elif not is_tunnel and not has_boss:
 		_wave_timer += delta
 		var next_is_boss: bool = ((_wave + 1) % 3 == 0)
 		if _wave_timer >= _wave_duration and not (next_is_boss and active_bh):
@@ -694,10 +706,11 @@ func _update_gameplay_3d(delta: float) -> void:
 				_show_banner("ВОЛНА %d — СКОРОСТЬ ПОТОКА РАСТЁТ!" % _wave, Color(0.32, 0.96, 1.0), 2.3)
 
 	# Скорость полёта сквозь 3D-космос (плавный рост до 18-й волны, далее мягкий потолок +52 без туннелинга коллизий!)
-	var base_w_add: float = minf(float(_wave - 1) * 2.1, 35.7)
-	var late_w_add: float = minf(maxf(0.0, float(_wave - 18)) * 0.45, 16.3)
+	var speed_wave: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
+	var base_w_add: float = minf(float(speed_wave - 1) * 2.1, 35.7)
+	var late_w_add: float = minf(maxf(0.0, float(speed_wave - 18)) * 0.45, 16.3)
 	var wave_speed_add: float = base_w_add + late_w_add
-	var mode_mult: float = 1.22 if _game_mode == GameConfig.GameMode.ASSAULT else 1.0
+	var mode_mult: float = 1.22 if _game_mode == GameConfig.GameMode.ASSAULT else (1.18 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
 	var speed_mult: float = 1.85 if is_tunnel else (1.55 if is_hyper else 1.0)
 	var current_forward_speed: float = (_base_forward_speed + wave_speed_add) * mode_mult * speed_mult
 
@@ -1339,15 +1352,18 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 		# 1b. Кольцо ускорения
 		if ent.kind == SpaceEntity3D.Kind.BOOST_RING_3D:
 			if absf(ent.position.z - g_pos.z) < 2.2 and Vector2(ent.position.x - g_pos.x, ent.position.y - g_pos.y).length() <= ent.radius + 0.85:
+				_stat_rings += 1
 				_increment_combo()
-				var ring_pts: int = _scale_score(180 * _combo)
+				var is_slalom: bool = (_game_mode == GameConfig.GameMode.HYPER_SLALOM)
+				var ring_pts: int = _scale_score((240 if is_slalom else 180) * _combo)
 				_score += ring_pts
 				_award_crystals(1, false)
-				_add_hyper_charge(12.0)
-				_boost_fov_kick = 6.5
+				_add_hyper_charge(18.0 if is_slalom else 12.0)
+				_boost_fov_kick = 7.5 if is_slalom else 6.5
 				_audio.play_weapon_pickup()
 				_fx3d.spawn_engine_wake_ring(ent.global_position, Color(0.28, 1.0, 0.78))
-				_spawn_floating_3d_text(ent.global_position, "УСКОРЕНИЕ +%d • +1 КР!" % ring_pts, Color(0.32, 1.0, 0.78))
+				var ring_tag: String = "СЛАЛОМ" if is_slalom else "УСКОРЕНИЕ"
+				_spawn_floating_3d_text(ent.global_position, "%s +%d • +1 КР!" % [ring_tag, ring_pts], Color(0.32, 1.0, 0.78))
 				ent.queue_free()
 			continue
 
@@ -1646,7 +1662,10 @@ func _try_award_clean_sector_bonus(is_boss_duel: bool) -> void:
 func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 	_audio.play_black_hole_enter()
 	_audio.set_tunnel_mode(true)
-	_tunnel_timer = 9.5 + _config.get_hyper_duration_bonus()
+	if _game_mode == GameConfig.GameMode.BOSS_RUSH:
+		_tunnel_timer = 5.6 + _config.get_hyper_duration_bonus() * 0.6
+	else:
+		_tunnel_timer = 9.5 + _config.get_hyper_duration_bonus()
 	var tunnel_pts: int = _scale_score(500 * _combo)
 	_score += tunnel_pts
 	_cam_shake = 0.85
@@ -1871,7 +1890,10 @@ func _get_boss_theme_color(arch: SpaceEntity3D.BossArchetype) -> Color:
 
 
 func _spawn_wave_boss() -> void:
-	_active_boss = _director.spawn_boss_3d(_entities_root, _wave, _base_forward_speed)
+	if _game_mode == GameConfig.GameMode.BOSS_RUSH:
+		_active_boss = _director.spawn_boss_3d(_entities_root, _wave * 3, _base_forward_speed, _wave - 1)
+	else:
+		_active_boss = _director.spawn_boss_3d(_entities_root, _wave, _base_forward_speed)
 	_boss_bar_trail_val = 100.0
 	var b_col: Color = _get_boss_theme_color(_active_boss.boss_archetype)
 	if _boss_hud_panel != null:
@@ -1921,6 +1943,7 @@ func _start_new_run() -> void:
 	_stat_grazes = 0
 	_stat_deflects = 0
 	_stat_clean_waves = 0
+	_stat_rings = 0
 	_max_combo_reached = 1
 	_boost_fov_kick = 9.5
 	_boss_cinematic_timer = 0.0
@@ -1936,10 +1959,11 @@ func _start_new_run() -> void:
 
 	# Начальный бонус арсенала на борту для яркого старта
 	var ammo_mult: float = _config.get_ammo_multiplier()
-	_timer_heavy_plasma = 10.0 * ammo_mult
+	var is_boss_rush: bool = (_game_mode == GameConfig.GameMode.BOSS_RUSH)
+	_timer_heavy_plasma = (14.0 if is_boss_rush else 10.0) * ammo_mult
 	_timer_vulcan = 0.0
 	_timer_laser = 0.0
-	_ammo_missiles = int(round(4.0 * ammo_mult))
+	_ammo_missiles = int(round((6.0 if is_boss_rush else 4.0) * ammo_mult))
 	_cd_base_plasma = 0.0
 	_cd_heavy_plasma = 0.0
 	_cd_vulcan = 0.0
@@ -1957,8 +1981,10 @@ func _start_new_run() -> void:
 	if _fx3d != null:
 		_fx3d.spawn_warp_shockwave(Vector3(0.0, 0.0, 1.4), Color(0.28, 1.0, 0.82), 0.70, 3.55, 0.44, 18.0)
 
-	if _wave % 3 == 0:
+	if _game_mode == GameConfig.GameMode.BOSS_RUSH or _wave % 3 == 0:
 		_spawn_wave_boss()
+	elif _game_mode == GameConfig.GameMode.HYPER_SLALOM:
+		_show_banner("ГИПЕР-СЛАЛОМ 3D — ДЕРЖИ КУРС СКВОЗЬ КОЛЬЦА УСКОРЕНИЯ!", Color(0.28, 1.0, 0.78), 3.0)
 	else:
 		_show_banner(_env3d.get_current_sector_name() + " — ПОЛЁТ НАЧАТ!", Color(0.32, 0.96, 1.0), 2.8)
 	_update_hud_ui()
@@ -1996,13 +2022,15 @@ func _trigger_game_over() -> void:
 
 	var mode_title: String = GameConfig.get_mode_title(_game_mode)
 	var rec_tag: String = "\nНОВЫЙ РЕКОРД СЕКТОРА!" if is_new_rec else ""
+	var wave_line: String = ("ДОСТИГНУТ БОСС-ЭТАП: %d\n" % _wave) if _game_mode == GameConfig.GameMode.BOSS_RUSH else ("ДОСТИГНУТА ВОЛНА: %d\n" % _wave)
+	var rings_tag: String = ("КОЛЕЦ: %d • " % _stat_rings) if (_stat_rings > 0 or _game_mode == GameConfig.GameMode.HYPER_SLALOM) else ""
 	_lbl_gameover_stats.text = (
 		"РЕЖИМ: %s\n" % mode_title
 		+ "СЧЁТ: %d%s\n" % [_score, rec_tag]
-		+ "ДОСТИГНУТА ВОЛНА: %d\n" % _wave
+		+ wave_line
 		+ "ЛУЧШИЙ РЕКОРД: %d\n" % _config.get_high_score(_game_mode)
 		+ "УНИЧТОЖЕНО: %d • НА ГРАНИ: %d • РИКОШЕТОВ: %d\n" % [_stat_destroyed, _stat_grazes, _stat_deflects]
-		+ "ЧИСТЫХ ВОЛН: %d • МАКС. КОМБО: x%d\n\n" % [_stat_clean_waves, _max_combo_reached]
+		+ "%sЧИСТЫХ ВОЛН: %d • МАКС. КОМБО: x%d\n\n" % [rings_tag, _stat_clean_waves, _max_combo_reached]
 		+ "СОБРАНО КВАНТОВЫХ КРИСТАЛЛОВ: +%d" % earned_credits
 	)
 	_gameover_overlay.visible = true
@@ -2461,10 +2489,16 @@ func _update_hud_ui() -> void:
 		_hud_c_score = _score
 		_lbl_score.text = "СЧЁТ: %d" % _score
 	var has_b_flag: int = 1 if (is_instance_valid(_active_boss) and not _active_boss.is_destroyed and not _active_boss.is_queued_for_deletion()) else 0
-	if _wave != _hud_c_wave or has_b_flag != _hud_c_wave_boss:
-		_hud_c_wave = _wave
+	var mode_wave_key: int = _wave * 10 + int(_game_mode)
+	if mode_wave_key != _hud_c_wave or has_b_flag != _hud_c_wave_boss:
+		_hud_c_wave = mode_wave_key
 		_hud_c_wave_boss = has_b_flag
-		_lbl_wave.text = "ВОЛНА %d • БОСС" % _wave if has_b_flag == 1 else "ВОЛНА %d" % _wave
+		if _game_mode == GameConfig.GameMode.BOSS_RUSH:
+			_lbl_wave.text = "БОСС %d" % _wave
+		elif _game_mode == GameConfig.GameMode.HYPER_SLALOM:
+			_lbl_wave.text = "СЛАЛОМ %d • БОСС" % _wave if has_b_flag == 1 else "СЛАЛОМ %d" % _wave
+		else:
+			_lbl_wave.text = "ВОЛНА %d • БОСС" % _wave if has_b_flag == 1 else "ВОЛНА %d" % _wave
 	if _combo != _hud_c_combo or _run_crystals != _hud_c_crystals:
 		_hud_c_combo = _combo
 		_hud_c_crystals = _run_crystals
@@ -2619,11 +2653,11 @@ func _create_registered_modal(
 func _build_menu_overlay() -> void:
 	var modal: Dictionary = _create_registered_modal(
 		22.0,
-		690.0,
+		748.0,
 		Color(0.02, 0.05, 0.13, 0.84),
 		Color(0.28, 0.92, 1.0, 0.88),
 		Color(0.01, 0.02, 0.05, 0.42),
-		12
+		10
 	)
 	_menu_overlay = modal["root"]
 	var vbox: VBoxContainer = modal["vbox"]
@@ -2647,32 +2681,36 @@ func _build_menu_overlay() -> void:
 	_lbl_menu_credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_lbl_menu_credits)
 
-	# Переключатель режима (Космо-Рейд 3D / Гипер-Штурм 3D)
-	var mode_hbox := HBoxContainer.new()
-	mode_hbox.add_theme_constant_override("separation", 8)
-	vbox.add_child(mode_hbox)
+	# Переключатель 4 игровых режимов (компактная сетка 2x2 для портретного экрана смартфона)
+	var mode_grid := GridContainer.new()
+	mode_grid.columns = 2
+	mode_grid.add_theme_constant_override("h_separation", 8)
+	mode_grid.add_theme_constant_override("v_separation", 6)
+	vbox.add_child(mode_grid)
 
-	_btn_mode_arcade = UiBuilder.create_secondary_button("КОСМО-РЕЙД 3D", 48.0, 15)
+	_btn_mode_arcade = UiBuilder.create_secondary_button("КОСМО-РЕЙД 3D", 44.0, 14)
 	_btn_mode_arcade.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_mode_arcade.pressed.connect(func() -> void:
-		_audio.play_ui_click()
-		_game_mode = GameConfig.GameMode.ARCADE
-		_config.last_game_mode = _game_mode
-		_config.save_data()
-		_refresh_menu_ui()
-	)
-	mode_hbox.add_child(_btn_mode_arcade)
+	_btn_mode_arcade.pressed.connect(func() -> void: _select_menu_game_mode(GameConfig.GameMode.ARCADE))
+	mode_grid.add_child(_btn_mode_arcade)
 
-	_btn_mode_assault = UiBuilder.create_secondary_button("ГИПЕР-ШТУРМ 3D", 48.0, 15)
+	_btn_mode_assault = UiBuilder.create_secondary_button("ГИПЕР-ШТУРМ 3D", 44.0, 14)
 	_btn_mode_assault.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_btn_mode_assault.pressed.connect(func() -> void:
-		_audio.play_ui_click()
-		_game_mode = GameConfig.GameMode.ASSAULT
-		_config.last_game_mode = _game_mode
-		_config.save_data()
-		_refresh_menu_ui()
-	)
-	mode_hbox.add_child(_btn_mode_assault)
+	_btn_mode_assault.pressed.connect(func() -> void: _select_menu_game_mode(GameConfig.GameMode.ASSAULT))
+	mode_grid.add_child(_btn_mode_assault)
+
+	_btn_mode_boss_rush = UiBuilder.create_secondary_button("ОХОТА НА БОССОВ", 44.0, 14)
+	_btn_mode_boss_rush.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_mode_boss_rush.pressed.connect(func() -> void: _select_menu_game_mode(GameConfig.GameMode.BOSS_RUSH))
+	mode_grid.add_child(_btn_mode_boss_rush)
+
+	_btn_mode_slalom = UiBuilder.create_secondary_button("ГИПЕР-СЛАЛОМ 3D", 44.0, 14)
+	_btn_mode_slalom.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_btn_mode_slalom.pressed.connect(func() -> void: _select_menu_game_mode(GameConfig.GameMode.HYPER_SLALOM))
+	mode_grid.add_child(_btn_mode_slalom)
+
+	_lbl_mode_desc = UiBuilder.create_label("", 12, Color(0.72, 0.90, 1.0), HORIZONTAL_ALIGNMENT_CENTER)
+	_lbl_mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_lbl_mode_desc)
 
 	# Выбор стартовой волны (чекпоинт)
 	var wave_hbox := HBoxContainer.new()
@@ -2726,23 +2764,51 @@ func _build_menu_overlay() -> void:
 	vbox.add_child(hint_lbl)
 
 
+func _select_menu_game_mode(new_mode: GameConfig.GameMode) -> void:
+	_audio.play_ui_click()
+	_game_mode = new_mode
+	_config.last_game_mode = _game_mode
+	_config.save_data()
+	_refresh_menu_ui()
+
+
 func _refresh_menu_ui() -> void:
 	var rec: int = _config.get_high_score(_game_mode)
 	var best_w: int = _config.get_best_wave(_game_mode)
 	var saved_w: int = _config.get_saved_wave(_game_mode)
-	_lbl_menu_records.text = "РЕКОРД: %d ОЧКОВ • ЛУЧШАЯ ВОЛНА: %d" % [rec, best_w]
+	var stage_word: String = "ЛУЧШИЙ БОСС" if _game_mode == GameConfig.GameMode.BOSS_RUSH else "ЛУЧШАЯ ВОЛНА"
+	_lbl_menu_records.text = "РЕКОРД: %d ОЧКОВ • %s: %d" % [rec, stage_word, best_w]
 	var hull_idx: int = clampi(_config.selected_hull, 0, GameConfig.HULL_DEFS.size() - 1)
 	var hull_name: String = String(GameConfig.HULL_DEFS[hull_idx]["name"])
 	var oc_tag: String = " • ОВЕРКЛОК УР.%d" % _config.upg_overclock if _config.upg_overclock > 0 else ""
 	_lbl_menu_credits.text = "КРИСТАЛЛЫ: %d КР • %s%s" % [_config.quantum_crystals, hull_name, oc_tag]
-	_lbl_start_wave.text = "СТАРТ С ВОЛНЫ: %d / %d" % [saved_w, best_w]
+	var start_word: String = "СТАРТ С БОССА" if _game_mode == GameConfig.GameMode.BOSS_RUSH else "СТАРТ С ВОЛНЫ"
+	_lbl_start_wave.text = "%s: %d / %d" % [start_word, saved_w, best_w]
+	if _lbl_mode_desc != null:
+		_lbl_mode_desc.text = GameConfig.get_mode_subtitle(_game_mode)
 
-	if _game_mode == GameConfig.GameMode.ARCADE:
-		UiBuilder.apply_button_colors(_btn_mode_arcade, Color(0.06, 0.42, 0.64, 0.96), Color(0.38, 0.96, 1.0, 1.0))
-		UiBuilder.apply_button_colors(_btn_mode_assault, Color(0.04, 0.10, 0.20, 0.88), Color(0.22, 0.65, 0.82, 0.45))
-	else:
-		UiBuilder.apply_button_colors(_btn_mode_arcade, Color(0.04, 0.10, 0.20, 0.88), Color(0.22, 0.65, 0.82, 0.45))
-		UiBuilder.apply_button_colors(_btn_mode_assault, Color(0.52, 0.12, 0.34, 0.96), Color(1.0, 0.42, 0.68, 1.0))
+	var idle_bg := Color(0.04, 0.10, 0.20, 0.88)
+	var idle_bd := Color(0.22, 0.65, 0.82, 0.45)
+	UiBuilder.apply_button_colors(
+		_btn_mode_arcade,
+		Color(0.06, 0.42, 0.64, 0.96) if _game_mode == GameConfig.GameMode.ARCADE else idle_bg,
+		Color(0.38, 0.96, 1.0, 1.0) if _game_mode == GameConfig.GameMode.ARCADE else idle_bd
+	)
+	UiBuilder.apply_button_colors(
+		_btn_mode_assault,
+		Color(0.52, 0.12, 0.34, 0.96) if _game_mode == GameConfig.GameMode.ASSAULT else idle_bg,
+		Color(1.0, 0.42, 0.68, 1.0) if _game_mode == GameConfig.GameMode.ASSAULT else idle_bd
+	)
+	UiBuilder.apply_button_colors(
+		_btn_mode_boss_rush,
+		Color(0.54, 0.30, 0.06, 0.96) if _game_mode == GameConfig.GameMode.BOSS_RUSH else idle_bg,
+		Color(1.0, 0.82, 0.28, 1.0) if _game_mode == GameConfig.GameMode.BOSS_RUSH else idle_bd
+	)
+	UiBuilder.apply_button_colors(
+		_btn_mode_slalom,
+		Color(0.06, 0.44, 0.34, 0.96) if _game_mode == GameConfig.GameMode.HYPER_SLALOM else idle_bg,
+		Color(0.28, 1.0, 0.78, 1.0) if _game_mode == GameConfig.GameMode.HYPER_SLALOM else idle_bd
+	)
 
 
 func _build_pause_overlay() -> void:

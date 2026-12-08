@@ -17,6 +17,9 @@ var _black_hole_timer: float = 22.0
 var _tunnel_ribbon_timer: float = 0.22
 var _tunnel_angle: float = 0.0
 var _tunnel_ring_step: int = 0
+var _slalom_gate_timer: float = 0.65
+var _slalom_phase: float = 0.0
+var _slalom_step: int = 0
 
 
 func reset_director() -> void:
@@ -27,6 +30,9 @@ func reset_director() -> void:
 	_tunnel_ribbon_timer = 0.15
 	_tunnel_angle = 0.0
 	_tunnel_ring_step = 0
+	_slalom_gate_timer = 0.45
+	_slalom_phase = 0.0
+	_slalom_step = 0
 
 
 func update_spawning(
@@ -41,6 +47,14 @@ func update_spawning(
 ) -> void:
 	if is_tunnel_mode:
 		_update_tunnel_spawns(delta, entities_root, forward_speed)
+		return
+
+	if game_mode == GameConfig.GameMode.BOSS_RUSH:
+		_update_boss_rush_support_spawns(delta, entities_root, wave_num, forward_speed, has_active_boss)
+		return
+
+	if game_mode == GameConfig.GameMode.HYPER_SLALOM:
+		_update_slalom_spawns(delta, entities_root, wave_num, forward_speed, has_active_black_hole, has_active_boss)
 		return
 
 	var is_assault_mode: bool = (game_mode == GameConfig.GameMode.ASSAULT)
@@ -228,6 +242,93 @@ func spawn_boss_3d(entities_root: Node3D, wave_num: int, forward_speed: float, o
 		override_boss_index
 	)
 	return boss
+
+
+func _update_boss_rush_support_spawns(
+	delta: float,
+	entities_root: Node3D,
+	wave_num: int,
+	forward_speed: float,
+	has_active_boss: bool
+) -> void:
+	# В «Охоте на Боссов» во время дуэли летят редкие метеориты/бомбы (для цепного взрыва и манёвра «На грани») и капсулы снабжения
+	if has_active_boss:
+		_meteor_timer -= delta * 0.52
+		if _meteor_timer <= 0.0:
+			_meteor_timer = randf_range(0.75, 1.25)
+			_spawn_random_meteor(entities_root, wave_num * 3, forward_speed)
+
+	_orb_timer -= delta
+	if _orb_timer <= 0.0:
+		_orb_timer = randf_range(1.35, 2.15)
+		_spawn_random_pickup(entities_root, forward_speed)
+
+
+func _update_slalom_spawns(
+	delta: float,
+	entities_root: Node3D,
+	wave_num: int,
+	forward_speed: float,
+	has_active_black_hole: bool,
+	has_active_boss: bool
+) -> void:
+	# В «Гипер-Слаломе 3D» выстраивается скоростная извилистая трасса из Колец Ускорения с пилонами-преградами по краям
+	var slalom_tempo: float = clampf(1.0 + float(wave_num - 1) * 0.05, 1.0, 1.65) * (0.48 if has_active_boss else 1.0)
+	_slalom_gate_timer -= delta * slalom_tempo
+	if _slalom_gate_timer <= 0.0:
+		_slalom_gate_timer = randf_range(1.12, 1.48)
+		_slalom_step += 1
+		_slalom_phase += randf_range(0.72, 1.18)
+		var gx: float = clampf(sin(_slalom_phase) * 4.7, -5.4, 5.4)
+		var gy: float = clampf(cos(_slalom_phase * 0.76) * 2.1 + 0.35, -2.7, 2.9)
+
+		var ring := SpaceEntity3D.new()
+		entities_root.add_child(ring)
+		ring.setup_entity(SpaceEntity3D.Kind.BOOST_RING_3D, Vector3(gx, gy, SPAWN_Z), forward_speed, 3.15, wave_num)
+
+		# Внутри каждого 2-го кольца — энергетическая сфера или капсула вооружения на траектории слалома
+		if _slalom_step % 2 == 0:
+			var bonus_orb := SpaceEntity3D.new()
+			entities_root.add_child(bonus_orb)
+			var b_kind: SpaceEntity3D.Kind = _pick_weapon_or_hyper_kind() if _slalom_step % 6 == 0 else SpaceEntity3D.Kind.ORB_ENERGY
+			bonus_orb.setup_entity(b_kind, Vector3(gx, gy, SPAWN_Z - 1.5), forward_speed, 1.15, wave_num)
+
+		# Пилоны-преграды снаружи безопасного коридора кольца (позволяют делать «На грани» на вираже!)
+		if not has_active_boss:
+			var flank_sign: float = -1.0 if gx > 0.0 else 1.0
+			var pylon_x: float = clampf(gx + flank_sign * 4.75, -7.2, 7.2)
+			var pylon_y: float = clampf(gy + randf_range(-1.4, 1.4), -4.2, 5.2)
+			var pylon := SpaceEntity3D.new()
+			entities_root.add_child(pylon)
+			var p_kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.METEOR_ROCK
+			var p_rad: float = 1.55
+			if _slalom_step % 5 == 0 and wave_num >= 2:
+				p_kind = SpaceEntity3D.Kind.ENEMY_SNIPER_3D
+				p_rad = 1.75
+			elif _slalom_step % 4 == 0:
+				p_kind = SpaceEntity3D.Kind.METEOR_PLASMA_GOLD if randf() < 0.4 else SpaceEntity3D.Kind.METEOR_PLASMA_GREEN
+				p_rad = 1.70
+			elif _slalom_step % 3 == 0:
+				p_kind = SpaceEntity3D.Kind.METEOR_CRYSTAL
+				p_rad = 1.55
+			pylon.setup_entity(p_kind, Vector3(pylon_x, pylon_y, SPAWN_Z - 4.0), forward_speed, p_rad, wave_num)
+
+	# Дополнительные одиночные угрозы и сферы поддержки между воротами слалома
+	_meteor_timer -= delta * (0.35 if has_active_boss else 0.72)
+	if _meteor_timer <= 0.0:
+		_meteor_timer = randf_range(0.62, 1.05)
+		_spawn_random_meteor(entities_root, wave_num, forward_speed, SPAWN_Z - 12.0)
+
+	_orb_timer -= delta
+	if _orb_timer <= 0.0:
+		_orb_timer = randf_range(2.1, 3.2)
+		_spawn_random_pickup(entities_root, forward_speed)
+
+	if not has_active_black_hole and not has_active_boss:
+		_black_hole_timer -= delta
+		if _black_hole_timer <= 0.0:
+			_black_hole_timer = randf_range(26.0, 34.0)
+			_spawn_black_hole_portal(entities_root, forward_speed)
 
 
 func _spawn_random_pickup(entities_root: Node3D, forward_speed: float) -> void:
