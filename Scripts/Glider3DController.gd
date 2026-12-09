@@ -788,36 +788,39 @@ func update_glider(
 
 	# Клавиатурное управление плавно сдвигает целевую точку в 3D-плоскости XY
 	if key_input.length_squared() > 0.001:
-		var key_speed: float = 13.5 * responsiveness
+		var key_speed: float = 15.0 * responsiveness
 		target_pos.x = clampf(target_pos.x + key_input.x * key_speed * delta, -BOUNDS_X, BOUNDS_X)
 		target_pos.y = clampf(target_pos.y + key_input.y * key_speed * delta, BOUNDS_Y_MIN, BOUNDS_Y_MAX)
 
 	var prev_pos := Vector2(position.x, position.y)
-	var follow_lerp: float = clampf(delta * 12.5 * responsiveness, 0.0, 1.0)
-	position.x = lerpf(position.x, target_pos.x, follow_lerp)
-	position.y = lerpf(position.y, target_pos.y, follow_lerp)
+	# FPS-независимое экспоненциальное скольжение (без ступенек при колебаниях времени кадра на 60/90/120 Гц)
+	var follow_alpha: float = 1.0 - exp(-17.5 * responsiveness * delta)
+	position.x = lerpf(position.x, target_pos.x, follow_alpha)
+	position.y = lerpf(position.y, target_pos.y, follow_alpha)
 
 	if delta > 0.0001:
-		current_vel = (Vector2(position.x, position.y) - prev_pos) / delta
+		var inst_vel: Vector2 = (Vector2(position.x, position.y) - prev_pos) / delta
+		var vel_alpha: float = 1.0 - exp(-22.0 * delta)
+		current_vel = current_vel.lerp(inst_vel, vel_alpha)
 
-	# Реалистичный 3D-крен (Roll), тангаж (Pitch) и рыскание (Yaw) при манёврах
-	var norm_vx: float = clampf(current_vel.x / 12.0, -1.0, 1.0)
-	var norm_vy: float = clampf(current_vel.y / 10.0, -1.0, 1.0)
+	# Реалистичный воздушный 3D-крен (Roll), тангаж (Pitch) и рыскание (Yaw) при манёврах
+	var norm_vx: float = clampf(current_vel.x / 12.5, -1.0, 1.0)
+	var norm_vy: float = clampf(current_vel.y / 10.5, -1.0, 1.0)
 
-	var desired_roll: float = deg_to_rad(-norm_vx * MAX_ROLL_DEG) + sin(_time_accum * 2.4) * 0.025
-	var desired_pitch: float = deg_to_rad(norm_vy * MAX_PITCH_DEG) + cos(_time_accum * 1.9) * 0.015
+	var desired_roll: float = deg_to_rad(-norm_vx * MAX_ROLL_DEG) + sin(_time_accum * 2.2) * 0.022
+	var desired_pitch: float = deg_to_rad(norm_vy * MAX_PITCH_DEG) + cos(_time_accum * 1.8) * 0.014
 	var desired_yaw: float = deg_to_rad(-norm_vx * MAX_YAW_DEG)
 
 	if _hull_root != null:
-		var rot_lerp: float = clampf(delta * 10.0, 0.0, 1.0)
+		var rot_alpha: float = 1.0 - exp(-12.5 * delta)
 		if _barrel_roll_timer > 0.0:
 			var roll_t: float = 1.0 - (_barrel_roll_timer / BARREL_ROLL_DURATION)
 			var eased_t: float = roll_t * roll_t * (3.0 - 2.0 * roll_t)
 			_hull_root.rotation.z = desired_roll - _barrel_roll_dir * eased_t * TAU
 		else:
-			_hull_root.rotation.z = lerp_angle(_hull_root.rotation.z, desired_roll, rot_lerp)
-		_hull_root.rotation.x = lerp_angle(_hull_root.rotation.x, desired_pitch, rot_lerp)
-		_hull_root.rotation.y = lerp_angle(_hull_root.rotation.y, desired_yaw, rot_lerp)
+			_hull_root.rotation.z = lerp_angle(_hull_root.rotation.z, desired_roll, rot_alpha)
+		_hull_root.rotation.x = lerp_angle(_hull_root.rotation.x, desired_pitch, rot_alpha)
+		_hull_root.rotation.y = lerp_angle(_hull_root.rotation.y, desired_yaw, rot_alpha)
 
 	# Обновляем реактивную плазму из сопел глайдера
 	var thrust_lvl: float = 1.85 if (is_hyper or is_tunnel) else (1.35 if is_overdrive else 1.0)

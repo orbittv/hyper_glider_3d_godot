@@ -576,38 +576,39 @@ func setup_entity(
 	_boss_warp_timer = 0.0
 	position = start_pos
 	radius = scale_radius
-	velocity = Vector3(randf_range(-1.2, 1.2), randf_range(-0.9, 0.9), forward_vel_z)
+	velocity = Vector3(randf_range(-0.62, 0.62), randf_range(-0.46, 0.46), forward_vel_z)
 	rot_speed = Vector3(
+		randf_range(-1.4, 1.4),
 		randf_range(-1.8, 1.8),
-		randf_range(-2.2, 2.2),
-		randf_range(-1.5, 1.5)
+		randf_range(-1.2, 1.2)
 	)
 
 	_visual_root = Node3D.new()
 	add_child(_visual_root)
 
-	# До 20-й волны классический рост +14%/волна, далее мягкая эндгейм-кривая +7.5%/волна под Оверклок
+	# Плавная воздушная кривая прочности: на ранних волнах обычные камни разлетаются с 1 залпа спаренной плазмы,
+	# до 18-й волны мягкий рост +9%/волна, далее +4.5%/волна под прокачку и Оверклок
 	var w_delta: int = maxi(0, wave_num - 1)
-	var hp_wave_mult: float = 1.0 + float(mini(w_delta, 19)) * 0.14 + float(maxi(0, w_delta - 19)) * 0.075
+	var hp_wave_mult: float = 1.0 + float(mini(w_delta, 17)) * 0.09 + float(maxi(0, w_delta - 17)) * 0.045
 
 	match kind:
 		Kind.METEOR_ROCK:
-			max_hp = (22.0 + radius * 18.0) * hp_wave_mult
+			max_hp = (14.0 + radius * 13.0) * hp_wave_mult
 			hp = max_hp
 			score_value = int(round(35.0 + radius * 25.0))
 			_build_meteor_visual(0)
 		Kind.METEOR_PLASMA_GREEN:
-			max_hp = (32.0 + radius * 20.0) * hp_wave_mult
+			max_hp = (22.0 + radius * 14.0) * hp_wave_mult
 			hp = max_hp
 			score_value = 140
 			_build_meteor_visual(1)
 		Kind.METEOR_PLASMA_GOLD:
-			max_hp = (45.0 + radius * 24.0) * hp_wave_mult
+			max_hp = (30.0 + radius * 16.0) * hp_wave_mult
 			hp = max_hp
 			score_value = 210
 			_build_meteor_visual(2)
 		Kind.METEOR_CRYSTAL:
-			max_hp = (38.0 + radius * 22.0) * hp_wave_mult
+			max_hp = (26.0 + radius * 15.0) * hp_wave_mult
 			hp = max_hp
 			score_value = 180
 			_build_meteor_visual(3)
@@ -617,24 +618,24 @@ func setup_entity(
 			score_value = 500
 			_build_black_hole_visual()
 		Kind.ENEMY_INTERCEPTOR:
-			radius = 1.65
-			max_hp = 52.0 * hp_wave_mult
+			radius = 1.55
+			max_hp = 42.0 * hp_wave_mult
 			hp = max_hp
 			score_value = 190
 			spawn_origin_xy = Vector2(start_pos.x, start_pos.y)
 			velocity = Vector3(0.0, 0.0, forward_vel_z * 0.76)
-			fire_interval = maxf(0.95, 1.75 - float(wave_num) * 0.06)
-			fire_cooldown = randf_range(0.55, 1.15)
+			fire_interval = maxf(1.05, 1.90 - float(wave_num) * 0.05)
+			fire_cooldown = randf_range(0.70, 1.25)
 			_build_interceptor_visual()
 		Kind.ENEMY_SNIPER_3D:
-			radius = 1.75
-			max_hp = 68.0 * hp_wave_mult
+			radius = 1.68
+			max_hp = 56.0 * hp_wave_mult
 			hp = max_hp
 			score_value = 280
 			spawn_origin_xy = Vector2(start_pos.x, start_pos.y)
 			velocity = Vector3(0.0, 0.0, forward_vel_z * 0.84)
-			fire_interval = maxf(1.55, 2.25 - float(wave_num) * 0.05)
-			fire_cooldown = 1.35
+			fire_interval = maxf(1.65, 2.35 - float(wave_num) * 0.045)
+			fire_cooldown = 1.45
 			_build_sniper_visual()
 		Kind.BOOST_RING_3D:
 			radius = 3.15

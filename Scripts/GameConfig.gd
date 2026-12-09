@@ -107,10 +107,11 @@ func load_data() -> void:
 	best_wave_assault = maxi(1, int(cfg.get_value("records", "best_wave_assault", 1)))
 	best_wave_boss_rush = maxi(1, int(cfg.get_value("records", "best_wave_boss_rush", 1)))
 	best_wave_slalom = maxi(1, int(cfg.get_value("records", "best_wave_slalom", 1)))
-	saved_wave_arcade = clampi(int(cfg.get_value("records", "saved_wave_arcade", best_wave_arcade)), 1, best_wave_arcade)
-	saved_wave_assault = clampi(int(cfg.get_value("records", "saved_wave_assault", best_wave_assault)), 1, best_wave_assault)
-	saved_wave_boss_rush = clampi(int(cfg.get_value("records", "saved_wave_boss_rush", best_wave_boss_rush)), 1, best_wave_boss_rush)
-	saved_wave_slalom = clampi(int(cfg.get_value("records", "saved_wave_slalom", best_wave_slalom)), 1, best_wave_slalom)
+	# На новом запуске игры старт по умолчанию мягко ставится с 1-й волны (любой открытый чекпоинт до best_wave выбирается в 1 тап в меню)
+	saved_wave_arcade = 1
+	saved_wave_assault = 1
+	saved_wave_boss_rush = 1
+	saved_wave_slalom = 1
 	var saved_mode_int: int = clampi(int(cfg.get_value("records", "last_game_mode", int(GameMode.ARCADE))), 0, int(GameMode.HYPER_SLALOM))
 	last_game_mode = saved_mode_int as GameMode
 
@@ -456,16 +457,20 @@ func get_saved_wave(mode: GameMode) -> int:
 
 func set_saved_wave(mode: GameMode, w: int) -> void:
 	var max_w: int = maxi(1, get_best_wave(mode))
-	var clamped_w: int = clampi(w, 1, max_w)
+	var wrapped_w: int = w
+	if wrapped_w < 1:
+		wrapped_w = max_w
+	elif wrapped_w > max_w:
+		wrapped_w = 1
 	match mode:
 		GameMode.ASSAULT:
-			saved_wave_assault = clamped_w
+			saved_wave_assault = wrapped_w
 		GameMode.BOSS_RUSH:
-			saved_wave_boss_rush = clamped_w
+			saved_wave_boss_rush = wrapped_w
 		GameMode.HYPER_SLALOM:
-			saved_wave_slalom = clamped_w
+			saved_wave_slalom = wrapped_w
 		_:
-			saved_wave_arcade = clamped_w
+			saved_wave_arcade = wrapped_w
 	save_data()
 
 
@@ -473,22 +478,21 @@ func update_wave_checkpoint(mode: GameMode, current_w: int) -> void:
 	var w: int = maxi(1, current_w)
 	match mode:
 		GameMode.ASSAULT:
-			saved_wave_assault = w
 			if w > best_wave_assault:
 				best_wave_assault = w
+				save_data()
 		GameMode.BOSS_RUSH:
-			saved_wave_boss_rush = w
 			if w > best_wave_boss_rush:
 				best_wave_boss_rush = w
+				save_data()
 		GameMode.HYPER_SLALOM:
-			saved_wave_slalom = w
 			if w > best_wave_slalom:
 				best_wave_slalom = w
+				save_data()
 		_:
-			saved_wave_arcade = w
 			if w > best_wave_arcade:
 				best_wave_arcade = w
-	save_data()
+				save_data()
 
 
 func register_run_result(mode: GameMode, score: int, wave: int) -> bool:
@@ -496,28 +500,24 @@ func register_run_result(mode: GameMode, score: int, wave: int) -> bool:
 	var w: int = maxi(1, wave)
 	match mode:
 		GameMode.ASSAULT:
-			saved_wave_assault = w
 			if score > high_score_assault:
 				high_score_assault = score
 				is_new_record = true
 			if w > best_wave_assault:
 				best_wave_assault = w
 		GameMode.BOSS_RUSH:
-			saved_wave_boss_rush = w
 			if score > high_score_boss_rush:
 				high_score_boss_rush = score
 				is_new_record = true
 			if w > best_wave_boss_rush:
 				best_wave_boss_rush = w
 		GameMode.HYPER_SLALOM:
-			saved_wave_slalom = w
 			if score > high_score_slalom:
 				high_score_slalom = score
 				is_new_record = true
 			if w > best_wave_slalom:
 				best_wave_slalom = w
 		_:
-			saved_wave_arcade = w
 			if score > high_score_arcade:
 				high_score_arcade = score
 				is_new_record = true

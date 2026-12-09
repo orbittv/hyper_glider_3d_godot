@@ -75,7 +75,8 @@ var _boss_bar_trail_val: float = 100.0
 var _bar_roll_cd: ProgressBar
 var _hud_c_roll_pct: int = -1
 
-var _base_forward_speed: float = 42.0
+var _base_forward_speed: float = 40.0
+var _fire_hold_timer: float = 0.0
 var _hyper_charge: float = 0.0 # 0.0 .. 100.0
 var _hyper_timer: float = 0.0
 var _tunnel_timer: float = 0.0
@@ -528,9 +529,9 @@ func _apply_touch_delta(delta_px: Vector2, cur_pos: Vector2) -> void:
 
 	if _config.swipe_control_enabled:
 		var sens: float = _config.glider_responsiveness * _config.get_hull_responsiveness_mult()
-		var dx: float = (delta_px.x / vp_size.x) * (Glider3DController.BOUNDS_X * 2.35) * sens
+		var dx: float = (delta_px.x / vp_size.x) * (Glider3DController.BOUNDS_X * 2.48) * sens
 		var y_sign: float = 1.0 if _config.invert_y_axis else -1.0
-		var dy: float = (delta_px.y / vp_size.y) * ((Glider3DController.BOUNDS_Y_MAX - Glider3DController.BOUNDS_Y_MIN) * 2.25) * sens * y_sign
+		var dy: float = (delta_px.y / vp_size.y) * ((Glider3DController.BOUNDS_Y_MAX - Glider3DController.BOUNDS_Y_MIN) * 2.38) * sens * y_sign
 		_glider.move_target_by_delta(Vector2(dx, dy))
 	else:
 		_set_glider_target_from_screen(cur_pos)
@@ -705,13 +706,13 @@ func _update_gameplay_3d(delta: float) -> void:
 			else:
 				_show_banner("ВОЛНА %d — СКОРОСТЬ ПОТОКА РАСТЁТ!" % _wave, Color(0.32, 0.96, 1.0), 2.3)
 
-	# Скорость полёта сквозь 3D-космос (плавный рост до 18-й волны, далее мягкий потолок +52 без туннелинга коллизий!)
+	# Скорость полёта сквозь 3D-космос (плавный комфортный разгон от воздушного старта до драйвового эндгейма)
 	var speed_wave: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
-	var base_w_add: float = minf(float(speed_wave - 1) * 2.1, 35.7)
-	var late_w_add: float = minf(maxf(0.0, float(speed_wave - 18)) * 0.45, 16.3)
+	var base_w_add: float = minf(float(speed_wave - 1) * 1.45, 24.65)
+	var late_w_add: float = minf(maxf(0.0, float(speed_wave - 18)) * 0.38, 13.5)
 	var wave_speed_add: float = base_w_add + late_w_add
-	var mode_mult: float = 1.22 if _game_mode == GameConfig.GameMode.ASSAULT else (1.18 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
-	var speed_mult: float = 1.85 if is_tunnel else (1.55 if is_hyper else 1.0)
+	var mode_mult: float = 1.18 if _game_mode == GameConfig.GameMode.ASSAULT else (1.14 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
+	var speed_mult: float = 1.80 if is_tunnel else (1.50 if is_hyper else 1.0)
 	var current_forward_speed: float = (_base_forward_speed + wave_speed_add) * mode_mult * speed_mult
 
 	# Клавиатурный ввод (WASD / стрелки)
@@ -722,8 +723,10 @@ func _update_gameplay_3d(delta: float) -> void:
 	if _config.invert_y_axis:
 		key_vec.y = -key_vec.y
 
+	# Глайдер всегда обновляется по реальному unscaled-шагу кадра, чтобы даже в момент слоумо-взрыва Босса управление оставалось лёгким и мгновенным!
+	var glider_dt: float = minf(delta / maxf(Engine.time_scale, 0.05), 0.05)
 	_glider.update_glider(
-		delta,
+		glider_dt,
 		key_vec,
 		_config.glider_responsiveness * _config.get_hull_responsiveness_mult(),
 		is_hyper,
@@ -807,7 +810,8 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 		var half_rad: float = deg_to_rad(target_fov * 0.5)
 		target_fov = rad_to_deg(2.0 * atan(tan(half_rad) * aspect_scale))
 
-	_cam_current_fov = lerpf(_cam_current_fov, target_fov, clampf(delta * 5.5, 0.0, 1.0))
+	var fov_alpha: float = 1.0 - exp(-6.2 * delta)
+	_cam_current_fov = lerpf(_cam_current_fov, target_fov, fov_alpha)
 	_camera.fov = _cam_current_fov
 
 	var g_pos: Vector3 = _glider.position
@@ -821,34 +825,39 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 			g_pos.y + 2.35 + cos(menu_t * 1.3) * 0.42,
 			g_pos.z + cos(orbit_ang) * orbit_dist
 		)
-		_camera.position = _camera.position.lerp(menu_cam_pos, clampf(delta * 4.5, 0.0, 1.0))
+		var menu_alpha: float = 1.0 - exp(-4.8 * delta)
+		_camera.position = _camera.position.lerp(menu_cam_pos, menu_alpha)
 		_camera.look_at(g_pos + Vector3(0.0, 0.06, -0.55), Vector3.UP)
-		_camera.rotation.z = lerpf(_camera.rotation.z, -_glider.current_vel.x * 0.010, clampf(delta * 5.0, 0.0, 1.0))
+		_camera.rotation.z = lerpf(_camera.rotation.z, -_glider.current_vel.x * 0.010, menu_alpha)
 		return
 
-	# Плавное следование камеры сзади и сверху за 3D-глайдером в бою
+	# Плавное FPS-независимое следование камеры сзади и сверху за 3D-глайдером в бою
 	var desired_cam_pos := Vector3(
-		g_pos.x * 0.56,
-		g_pos.y * 0.46 + 3.35,
+		g_pos.x * 0.58,
+		g_pos.y * 0.48 + 3.35,
 		9.2
 	)
 
 	if _cam_shake > 0.0:
-		_cam_shake = maxf(0.0, _cam_shake - delta * 2.8)
-		var shake_amt: float = _cam_shake * 0.48
-		desired_cam_pos.x += randf_range(-shake_amt, shake_amt)
-		desired_cam_pos.y += randf_range(-shake_amt, shake_amt)
+		_cam_shake = maxf(0.0, _cam_shake - delta * 3.4)
+		# Гладкая синусоидальная ударная волна вместо рваного случайного шума randf_range на каждый кадр
+		var st_sec: float = float(Time.get_ticks_msec()) * 0.045
+		var shake_amt: float = _cam_shake * 0.36
+		desired_cam_pos.x += sin(st_sec * 1.7) * shake_amt
+		desired_cam_pos.y += cos(st_sec * 2.3) * shake_amt
 
-	_camera.position = _camera.position.lerp(desired_cam_pos, clampf(delta * 8.5, 0.0, 1.0))
+	var cam_alpha: float = 1.0 - exp(-10.5 * delta)
+	_camera.position = _camera.position.lerp(desired_cam_pos, cam_alpha)
 
 	var look_target := Vector3(
-		g_pos.x * 0.74,
-		g_pos.y * 0.62 + 0.30,
+		g_pos.x * 0.76,
+		g_pos.y * 0.64 + 0.30,
 		-24.0
 	)
 	_camera.look_at(look_target, Vector3.UP)
 	# Лёгкий динамический наклон горизонта камеры вслед за креном глайдера
-	_camera.rotation.z = lerpf(_camera.rotation.z, -_glider.current_vel.x * 0.012, clampf(delta * 6.0, 0.0, 1.0))
+	var bank_alpha: float = 1.0 - exp(-7.2 * delta)
+	_camera.rotation.z = lerpf(_camera.rotation.z, -_glider.current_vel.x * 0.012, bank_alpha)
 
 
 func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> void:
@@ -876,12 +885,17 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 		_timer_laser = maxf(0.0, _timer_laser - delta)
 
 	# Умный 3D-автозахват прицела (Target Lock-On) на ближайшую угрозу впереди по курсу
-	var lock_target: SpaceEntity3D = _find_best_meteor_target(72.0, 5.8)
+	var lock_target: SpaceEntity3D = _find_best_meteor_target(76.0, 6.2)
 	_glider.update_target_lock(lock_target != null, lock_target.global_position if lock_target != null else Vector3.ZERO, delta)
 
-	# Орудия глайдера стреляют автоматически ТОЛЬКО когда на пути впереди есть враги или метеориты
-	var fire_target: SpaceEntity3D = lock_target if lock_target != null else _find_best_meteor_target(128.0, 5.0)
-	var has_forward_threat: bool = fire_target != null
+	# Широкий радар авто-огня с мягкой инерцией 0.38с: заранее прореживает дальние астероиды на горизонте при манёврах,
+	# но полностью замолкает в чистом пустом космосе и в бонусном Гипер-туннеле
+	var fire_target: SpaceEntity3D = lock_target if lock_target != null else _find_best_meteor_target(162.0, 9.5)
+	if fire_target != null:
+		_fire_hold_timer = 0.38
+	elif _fire_hold_timer > 0.0:
+		_fire_hold_timer = maxf(0.0, _fire_hold_timer - delta)
+	var has_forward_threat: bool = (fire_target != null or _fire_hold_timer > 0.0)
 
 	# 1. Базовая спаренная Плазма из крыльевых орудий глайдера (с мягким доворотом на захваченную 3D-цель!)
 	_cd_base_plasma = maxf(0.0, _cd_base_plasma - delta * fire_rate_mult)
@@ -1255,19 +1269,19 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 
 	if is_bomb:
 		_audio.play_bomb_explode()
-		_cam_shake = maxf(_cam_shake, 0.65)
+		_cam_shake = maxf(_cam_shake, 0.45)
 		_spawn_floating_3d_text(pos, "+%d ПЛАЗМА-ВЗРЫВ!" % pts, exp_col)
 		# Цепная детонация соседних метеоритов и врагов!
-		var blast_r: float = (8.5 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 6.8) * _config.get_hull_blast_radius_mult()
-		var blast_dmg: float = 95.0 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 70.0
+		var blast_r: float = (8.8 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 7.2) * _config.get_hull_blast_radius_mult()
+		var blast_dmg: float = 105.0 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 78.0
 		for other_node: Node in _get_active_entities():
 			var other := other_node as SpaceEntity3D
 			if other != null and other != ent and other.is_hostile() and not other.is_destroyed and not other.is_queued_for_deletion():
 				if pos.distance_to(other.global_position) <= blast_r:
 					_apply_damage_to_entity(other, blast_dmg)
 	else:
+		# Обычные метеориты и катера взрываются чисто без постоянной тряски камеры (сохраняем идеальную плавность полёта!)
 		_audio.play_asteroid_explode()
-		_cam_shake = maxf(_cam_shake, 0.22)
 		if is_sniper:
 			_spawn_floating_3d_text(pos, "+%d СНАЙПЕР!" % pts, exp_col)
 		elif is_minion:
@@ -1293,8 +1307,8 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 	elif is_crystal and randf() < 0.30:
 		_spawn_crystal_burst(pos, 1)
 
-	# Из кристаллических метеоритов и сбитых 3D-перехватчиков выпадает сфера энергии или оружие!
-	if is_crystal or is_interceptor or (rad >= 2.2 and randf() < 0.35):
+	# Из кристаллических метеоритов, валунов и сбитых 3D-перехватчиков выпадает сфера энергии или оружие!
+	if is_crystal or is_interceptor or (rad >= 1.80 and randf() < 0.38):
 		var drop := SpaceEntity3D.new()
 		_entities_root.add_child(drop)
 		var drop_kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.ORB_ENERGY
@@ -1400,11 +1414,8 @@ func _trigger_graze_bonus(threat_pos: Vector3) -> void:
 	_add_hyper_charge(5.5)
 	_audio.play_graze(_combo)
 	_fx3d.spawn_graze_arc(g_pos, threat_pos, Color(0.28, 0.96, 1.0))
-	_trigger_edge_flash(Color(0.22, 0.92, 1.0), 0.52)
-
-	# Короткий сочный микро-слоумо «На грани»
-	Engine.time_scale = 0.50
-	_slowmo_timer = 0.045
+	_trigger_edge_flash(Color(0.22, 0.92, 1.0), 0.42)
+	# Никакого притормаживания Engine.time_scale на виражах «На грани» — полёт остаётся идеально гладким и невесомым!
 
 	_graze_shield_progress += 1
 	if _graze_shield_progress >= 5:
@@ -1969,6 +1980,7 @@ func _start_new_run() -> void:
 	_cd_vulcan = 0.0
 	_cd_missile = 0.0
 	_cd_drones = 0.0
+	_fire_hold_timer = 0.0
 	_wake_ring_timer = 0.0
 	_wingtip_trail_timer = 0.0
 

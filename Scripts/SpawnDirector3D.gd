@@ -10,27 +10,27 @@ extends RefCounted
 const SPAWN_Z: float = -168.0
 const TUNNEL_SPAWN_Z: float = -135.0
 
-var _meteor_timer: float = 0.45
-var _orb_timer: float = 1.6
-var _pattern_timer: float = 5.5
+var _meteor_timer: float = 0.75
+var _orb_timer: float = 1.5
+var _pattern_timer: float = 7.4
 var _black_hole_timer: float = 22.0
 var _tunnel_ribbon_timer: float = 0.22
 var _tunnel_angle: float = 0.0
 var _tunnel_ring_step: int = 0
-var _slalom_gate_timer: float = 0.65
+var _slalom_gate_timer: float = 0.75
 var _slalom_phase: float = 0.0
 var _slalom_step: int = 0
 
 
 func reset_director() -> void:
-	_meteor_timer = 0.35
-	_orb_timer = 1.4
-	_pattern_timer = 5.2
+	_meteor_timer = 0.68
+	_orb_timer = 1.35
+	_pattern_timer = 7.2
 	_black_hole_timer = 21.0
 	_tunnel_ribbon_timer = 0.15
 	_tunnel_angle = 0.0
 	_tunnel_ring_step = 0
-	_slalom_gate_timer = 0.45
+	_slalom_gate_timer = 0.55
 	_slalom_phase = 0.0
 	_slalom_step = 0
 
@@ -58,24 +58,29 @@ func update_spawning(
 		return
 
 	var is_assault_mode: bool = (game_mode == GameConfig.GameMode.ASSAULT)
-	# Умный потолок плотности потока на высоких волнах (при битве с Боссом поток разрежен, чтобы не мешать дуэли)
-	var raw_intensity: float = (1.28 if is_assault_mode else 1.0) * (1.0 + float(wave_num - 1) * 0.075)
-	var meteor_intensity: float = clampf(raw_intensity, 1.0, 2.45) * (0.42 if has_active_boss else 1.0)
-	var pattern_intensity: float = clampf(raw_intensity, 1.0, 1.85)
+	# Воздушный баланс космоса: просторный экран с видом на звёзды и планеты, плавный рост плотности без завалов камнями
+	var wave_step: float = 0.048 if is_assault_mode else 0.042
+	var raw_intensity: float = (1.18 if is_assault_mode else 1.0) * (1.0 + float(wave_num - 1) * wave_step)
+	var max_cap: float = 1.80 if is_assault_mode else 1.60
+	var meteor_intensity: float = clampf(raw_intensity, 1.0, max_cap) * (0.34 if has_active_boss else 1.0)
+	var pattern_intensity: float = clampf(raw_intensity, 1.0, 1.42)
 
-	# 1. Одиночные и парные 3D-метеориты и элитные корабли
+	# 1. Одиночные (и с 4-й волны редкие разнесённые парные) 3D-метеориты и элитные корабли
 	_meteor_timer -= delta * meteor_intensity
 	if _meteor_timer <= 0.0:
-		_meteor_timer = randf_range(0.34, 0.64)
-		_spawn_random_meteor(entities_root, wave_num, forward_speed)
-		if not has_active_boss and randf() < 0.38:
-			_spawn_random_meteor(entities_root, wave_num, forward_speed, SPAWN_Z - randf_range(8.0, 16.0))
+		_meteor_timer = randf_range(0.62, 1.02)
+		var first_x: float = _spawn_random_meteor(entities_root, wave_num, forward_speed)
+		var pair_chance: float = clampf(float(wave_num - 3) * 0.025, 0.0, 0.22)
+		if not has_active_boss and wave_num >= 4 and randf() < pair_chance:
+			var opp_x: float = clampf(-first_x + randf_range(-2.2, 2.2), -7.0, 7.0)
+			_spawn_random_meteor(entities_root, wave_num, forward_speed, SPAWN_Z - randf_range(16.0, 26.0), opp_x)
 
-	# 2. Фигурные 3D-паттерны (на паузе во время дуэли с 3D-Боссом)
+	# 2. Фигурные 3D-паттерны (на паузе во время дуэли с 3D-Боссом; дают короткую паузу основному потоку, чтобы не наслаиваться!)
 	if not has_active_boss:
 		_pattern_timer -= delta
 		if _pattern_timer <= 0.0:
-			_pattern_timer = randf_range(5.2, 7.8) / pattern_intensity
+			_pattern_timer = randf_range(7.4, 10.4) / pattern_intensity
+			_meteor_timer = maxf(_meteor_timer, 1.15)
 			var pat: int = randi() % 4
 			if pat == 0:
 				_spawn_meteor_ring_gate(entities_root, wave_num, forward_speed)
@@ -86,10 +91,10 @@ func update_spawning(
 			else:
 				_spawn_interceptor_squadron(entities_root, wave_num, forward_speed)
 
-	# 3. Энергетические сферы и капсулы вооружения (продолжают выпадать и в бою с Боссом!)
+	# 3. Энергетические сферы и капсулы вооружения (щедро помогают в полёте и в бою с Боссом!)
 	_orb_timer -= delta
 	if _orb_timer <= 0.0:
-		_orb_timer = randf_range(1.65, 2.65)
+		_orb_timer = randf_range(1.55, 2.45)
 		_spawn_random_pickup(entities_root, forward_speed)
 
 	# 4. Портал 3D Чёрной дыры (не спавнится во время боя с Боссом — Чёрная дыра открывается как награда за победу!)
@@ -100,64 +105,72 @@ func update_spawning(
 			_spawn_black_hole_portal(entities_root, forward_speed)
 
 
-func _spawn_random_meteor(entities_root: Node3D, wave_num: int, forward_speed: float, custom_z: float = SPAWN_Z) -> void:
+func _spawn_random_meteor(
+	entities_root: Node3D,
+	wave_num: int,
+	forward_speed: float,
+	custom_z: float = SPAWN_Z,
+	override_x: float = -999.0
+) -> float:
+	var spawn_x: float = override_x if override_x > -900.0 else randf_range(-7.0, 7.0)
 	var pos := Vector3(
-		randf_range(-7.2, 7.2),
-		randf_range(-4.4, 5.6),
+		spawn_x,
+		randf_range(-4.1, 4.9),
 		custom_z
 	)
 
 	var roll: float = randf()
 	var kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.METEOR_ROCK
-	var rad: float = randf_range(1.15, 2.35)
+	var rad: float = randf_range(0.88, 1.55)
 	# На высоких волнах (9..32+) вместо спама камней плавно растёт доля элитных Снайперов, Перехватчиков и Золотых бомб
 	var elite_ratio: float = clampf(float(maxi(0, wave_num - 8)) / 24.0, 0.0, 1.0)
-	var gold_cut: float = 0.23 + elite_ratio * 0.04
-	var crystal_cut: float = gold_cut + 0.11
-	var enemy_cut: float = crystal_cut + 0.14 + elite_ratio * 0.10
-	var sniper_share: float = 0.34 + elite_ratio * 0.22
+	var gold_cut: float = 0.22 + elite_ratio * 0.04
+	var crystal_cut: float = gold_cut + 0.12
+	var enemy_cut: float = crystal_cut + (0.08 if wave_num == 1 else 0.13) + elite_ratio * 0.10
+	var sniper_share: float = 0.30 + elite_ratio * 0.22
 
 	if roll < 0.14:
 		kind = SpaceEntity3D.Kind.METEOR_PLASMA_GREEN
-		rad = randf_range(1.45, 2.05)
+		rad = randf_range(1.18, 1.58)
 	elif roll < gold_cut:
 		kind = SpaceEntity3D.Kind.METEOR_PLASMA_GOLD
-		rad = randf_range(1.65, 2.25)
+		rad = randf_range(1.30, 1.72)
 	elif roll < crystal_cut:
 		kind = SpaceEntity3D.Kind.METEOR_CRYSTAL
-		rad = randf_range(1.35, 1.95)
+		rad = randf_range(1.12, 1.55)
 	elif roll < enemy_cut:
-		if wave_num >= 2 and randf() < sniper_share:
+		if wave_num >= 3 and randf() < sniper_share:
 			kind = SpaceEntity3D.Kind.ENEMY_SNIPER_3D
-			rad = 1.75
+			rad = 1.68
 		else:
 			kind = SpaceEntity3D.Kind.ENEMY_INTERCEPTOR
-			rad = 1.65
-	elif roll > 0.88:
-		# Гигантский валун
-		rad = randf_range(2.55, 3.35)
+			rad = 1.55
+	elif wave_num >= 3 and roll > 0.93:
+		# Крупный валун (компактнее прежнего, не закрывает пол-экрана космоса!)
+		rad = randf_range(1.85, 2.35)
 
 	var ent := SpaceEntity3D.new()
 	entities_root.add_child(ent)
-	ent.setup_entity(kind, pos, forward_speed * randf_range(0.92, 1.15), rad, wave_num)
+	ent.setup_entity(kind, pos, forward_speed * randf_range(0.94, 1.08), rad, wave_num)
+	return spawn_x
 
 
 func _spawn_meteor_ring_gate(entities_root: Node3D, wave_num: int, forward_speed: float) -> void:
-	var center_x: float = randf_range(-2.6, 2.6)
-	var center_y: float = randf_range(-1.2, 2.0)
-	var ring_r: float = 4.4
-	var count: int = 8
+	var center_x: float = randf_range(-2.4, 2.4)
+	var center_y: float = randf_range(-1.1, 1.8)
+	var ring_r: float = 4.75
+	var count: int = 6
 
 	for i: int in range(count):
 		var angle: float = (float(i) / float(count)) * TAU
 		var pos := Vector3(
-			clampf(center_x + cos(angle) * ring_r, -7.5, 7.5),
-			clampf(center_y + sin(angle) * ring_r, -4.6, 5.8),
+			clampf(center_x + cos(angle) * ring_r, -7.4, 7.4),
+			clampf(center_y + sin(angle) * ring_r, -4.4, 5.4),
 			SPAWN_Z - float(i % 2) * 3.0
 		)
 		var ent := SpaceEntity3D.new()
 		entities_root.add_child(ent)
-		ent.setup_entity(SpaceEntity3D.Kind.METEOR_ROCK, pos, forward_speed, 1.25, wave_num)
+		ent.setup_entity(SpaceEntity3D.Kind.METEOR_ROCK, pos, forward_speed, 1.05, wave_num)
 
 	# В центре кольца — Кольцо Ускорения и ценная сфера оружия / Гипер-Ядра!
 	var boost_gate := SpaceEntity3D.new()
@@ -172,36 +185,36 @@ func _spawn_meteor_ring_gate(entities_root: Node3D, wave_num: int, forward_speed
 
 func _spawn_diagonal_asteroid_wall(entities_root: Node3D, wave_num: int, forward_speed: float) -> void:
 	var dir_sign: float = 1.0 if randi() % 2 == 0 else -1.0
-	for i: int in range(5):
-		var t: float = float(i) / 4.0 - 0.5
+	for i: int in range(4):
+		var t: float = float(i) / 3.0 - 0.5
 		var pos := Vector3(
-			t * 11.5 * dir_sign,
-			t * 7.2,
-			SPAWN_Z - float(i) * 5.5
+			t * 10.8 * dir_sign,
+			t * 6.4,
+			SPAWN_Z - float(i) * 6.8
 		)
 		var ent := SpaceEntity3D.new()
 		entities_root.add_child(ent)
-		var k: SpaceEntity3D.Kind = SpaceEntity3D.Kind.METEOR_PLASMA_GREEN if i == 2 else SpaceEntity3D.Kind.METEOR_ROCK
-		ent.setup_entity(k, pos, forward_speed, 1.55, wave_num)
+		var k: SpaceEntity3D.Kind = SpaceEntity3D.Kind.METEOR_PLASMA_GREEN if i == 1 else SpaceEntity3D.Kind.METEOR_ROCK
+		ent.setup_entity(k, pos, forward_speed, 1.25, wave_num)
 
 
 func _spawn_plasma_cluster(entities_root: Node3D, wave_num: int, forward_speed: float) -> void:
-	var cx: float = randf_range(-3.8, 3.8)
-	var cy: float = randf_range(-2.2, 2.8)
+	var cx: float = randf_range(-3.6, 3.6)
+	var cy: float = randf_range(-2.0, 2.5)
 
 	var bomb := SpaceEntity3D.new()
 	entities_root.add_child(bomb)
 	var b_kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.METEOR_PLASMA_GOLD if randf() < 0.45 else SpaceEntity3D.Kind.METEOR_PLASMA_GREEN
-	bomb.setup_entity(b_kind, Vector3(cx, cy, SPAWN_Z), forward_speed, 1.85, wave_num)
+	bomb.setup_entity(b_kind, Vector3(cx, cy, SPAWN_Z), forward_speed, 1.55, wave_num)
 
-	for offset: Vector3 in [Vector3(-2.8, 1.4, -4.0), Vector3(2.8, -1.4, -4.0), Vector3(0.0, 2.6, -7.0)]:
+	for offset: Vector3 in [Vector3(-2.7, 1.2, -4.5), Vector3(2.7, -1.2, -4.5)]:
 		var rock := SpaceEntity3D.new()
 		entities_root.add_child(rock)
 		rock.setup_entity(
 			SpaceEntity3D.Kind.METEOR_ROCK,
-			Vector3(clampf(cx + offset.x, -7.2, 7.2), clampf(cy + offset.y, -4.5, 5.6), SPAWN_Z + offset.z),
+			Vector3(clampf(cx + offset.x, -7.2, 7.2), clampf(cy + offset.y, -4.4, 5.4), SPAWN_Z + offset.z),
 			forward_speed,
-			1.35,
+			1.08,
 			wave_num
 		)
 
@@ -251,11 +264,11 @@ func _update_boss_rush_support_spawns(
 	forward_speed: float,
 	has_active_boss: bool
 ) -> void:
-	# В «Охоте на Боссов» во время дуэли летят редкие метеориты/бомбы (для цепного взрыва и манёвра «На грани») и капсулы снабжения
+	# В «Охоте на Боссов» во время дуэли летят очень редкие одиночные камни/бомбы и капсулы снабжения (чистая арена!)
 	if has_active_boss:
-		_meteor_timer -= delta * 0.52
+		_meteor_timer -= delta * 0.36
 		if _meteor_timer <= 0.0:
-			_meteor_timer = randf_range(0.75, 1.25)
+			_meteor_timer = randf_range(1.15, 1.80)
 			_spawn_random_meteor(entities_root, wave_num * 3, forward_speed)
 
 	_orb_timer -= delta
@@ -272,15 +285,15 @@ func _update_slalom_spawns(
 	has_active_black_hole: bool,
 	has_active_boss: bool
 ) -> void:
-	# В «Гипер-Слаломе 3D» выстраивается скоростная извилистая трасса из Колец Ускорения с пилонами-преградами по краям
-	var slalom_tempo: float = clampf(1.0 + float(wave_num - 1) * 0.05, 1.0, 1.65) * (0.48 if has_active_boss else 1.0)
+	# В «Гипер-Слаломе 3D» просторная скоростная трасса из Колец Ускорения с аккуратными пилонами снаружи коридора
+	var slalom_tempo: float = clampf(1.0 + float(wave_num - 1) * 0.04, 1.0, 1.48) * (0.45 if has_active_boss else 1.0)
 	_slalom_gate_timer -= delta * slalom_tempo
 	if _slalom_gate_timer <= 0.0:
-		_slalom_gate_timer = randf_range(1.12, 1.48)
+		_slalom_gate_timer = randf_range(1.32, 1.68)
 		_slalom_step += 1
-		_slalom_phase += randf_range(0.72, 1.18)
-		var gx: float = clampf(sin(_slalom_phase) * 4.7, -5.4, 5.4)
-		var gy: float = clampf(cos(_slalom_phase * 0.76) * 2.1 + 0.35, -2.7, 2.9)
+		_slalom_phase += randf_range(0.68, 1.08)
+		var gx: float = clampf(sin(_slalom_phase) * 4.5, -5.2, 5.2)
+		var gy: float = clampf(cos(_slalom_phase * 0.76) * 2.0 + 0.35, -2.6, 2.8)
 
 		var ring := SpaceEntity3D.new()
 		entities_root.add_child(ring)
@@ -296,28 +309,28 @@ func _update_slalom_spawns(
 		# Пилоны-преграды снаружи безопасного коридора кольца (позволяют делать «На грани» на вираже!)
 		if not has_active_boss:
 			var flank_sign: float = -1.0 if gx > 0.0 else 1.0
-			var pylon_x: float = clampf(gx + flank_sign * 4.75, -7.2, 7.2)
-			var pylon_y: float = clampf(gy + randf_range(-1.4, 1.4), -4.2, 5.2)
+			var pylon_x: float = clampf(gx + flank_sign * 4.95, -7.2, 7.2)
+			var pylon_y: float = clampf(gy + randf_range(-1.2, 1.2), -4.1, 4.9)
 			var pylon := SpaceEntity3D.new()
 			entities_root.add_child(pylon)
 			var p_kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.METEOR_ROCK
-			var p_rad: float = 1.55
-			if _slalom_step % 5 == 0 and wave_num >= 2:
+			var p_rad: float = 1.25
+			if _slalom_step % 5 == 0 and wave_num >= 3:
 				p_kind = SpaceEntity3D.Kind.ENEMY_SNIPER_3D
-				p_rad = 1.75
+				p_rad = 1.68
 			elif _slalom_step % 4 == 0:
 				p_kind = SpaceEntity3D.Kind.METEOR_PLASMA_GOLD if randf() < 0.4 else SpaceEntity3D.Kind.METEOR_PLASMA_GREEN
-				p_rad = 1.70
+				p_rad = 1.45
 			elif _slalom_step % 3 == 0:
 				p_kind = SpaceEntity3D.Kind.METEOR_CRYSTAL
-				p_rad = 1.55
+				p_rad = 1.30
 			pylon.setup_entity(p_kind, Vector3(pylon_x, pylon_y, SPAWN_Z - 4.0), forward_speed, p_rad, wave_num)
 
-	# Дополнительные одиночные угрозы и сферы поддержки между воротами слалома
-	_meteor_timer -= delta * (0.35 if has_active_boss else 0.72)
+	# Редкие одиночные объекты вдали, чтобы космос в Гипер-Слаломе оставался чистым и просторным
+	_meteor_timer -= delta * (0.25 if has_active_boss else 0.38)
 	if _meteor_timer <= 0.0:
-		_meteor_timer = randf_range(0.62, 1.05)
-		_spawn_random_meteor(entities_root, wave_num, forward_speed, SPAWN_Z - 12.0)
+		_meteor_timer = randf_range(1.10, 1.65)
+		_spawn_random_meteor(entities_root, wave_num, forward_speed, SPAWN_Z - 14.0)
 
 	_orb_timer -= delta
 	if _orb_timer <= 0.0:
