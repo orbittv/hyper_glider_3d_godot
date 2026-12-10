@@ -1001,6 +1001,7 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 			var drone_target: SpaceEntity3D = fire_target if fire_target != null else _find_best_meteor_target(128.0, 7.2)
 			if drone_target != null:
 				_cd_drones = drone_interval
+				_glider.trigger_drone_recoil()
 				var d_muzzles: Array[Vector3] = _glider.get_drone_muzzle_positions()
 				for dm_pos: Vector3 in d_muzzles:
 					var dp: WeaponProjectile3D = _spawn_projectile(

@@ -66,6 +66,7 @@ var _reticle_mat: StandardMaterial3D
 var _drone_left: Node3D
 var _drone_right: Node3D
 var _drones_enabled: bool = false
+var _drone_recoil: float = 0.0
 
 var _laser_beam_mesh: MeshInstance3D
 var _laser_beam_mat: ShaderMaterial
@@ -379,53 +380,52 @@ func _build_shield_dome() -> void:
 
 
 func _build_wing_drones() -> void:
-	var drone_sphere := SphereMesh.new()
-	drone_sphere.radius = 0.24
-	drone_sphere.height = 0.48
-	drone_sphere.radial_segments = 10
-	drone_sphere.rings = 6
+	# Гранёные 3D боевые модули-ведомые (клиновидная броня, крылышки, спаренные стволы, визор и микро-сопло)
+	var drone_meshes: Dictionary = ProceduralShipMesh3D.get_wing_drone_meshes()
+	var jet_sphere := SphereMesh.new()
+	jet_sphere.radius = 0.16
+	jet_sphere.height = 0.32
+	jet_sphere.radial_segments = 8
+	jet_sphere.rings = 5
 
-	var drone_ring := TorusMesh.new()
-	drone_ring.inner_radius = 0.30
-	drone_ring.outer_radius = 0.38
-	drone_ring.rings = 12
-	drone_ring.ring_segments = 8
-
-	var mat_drone: ShaderMaterial = WeaponProjectile3D.get_shared_plasma_material()
+	var mat_drone_jet: ShaderMaterial = WeaponProjectile3D.get_shared_plasma_material()
 	var drone_col := Color(0.24, 1.0, 0.78, 0.96)
 
-	_drone_left = Node3D.new()
-	_drone_left.position = Vector3(-2.65, 0.25, -0.15)
-	add_child(_drone_left)
+	var drone_nodes: Array[Node3D] = []
+	for side_x: float in [-2.68, 2.68]:
+		var d_root := Node3D.new()
+		d_root.position = Vector3(side_x, 0.24, -0.12)
+		add_child(d_root)
 
-	var dl_core := MeshInstance3D.new()
-	dl_core.mesh = drone_sphere
-	dl_core.material_override = mat_drone
-	dl_core.set_instance_shader_parameter("plasma_color", drone_col)
-	dl_core.set_instance_shader_parameter("core_sharpness", 4.0)
-	_drone_left.add_child(dl_core)
+		var d_hull := MeshInstance3D.new()
+		d_hull.mesh = drone_meshes["hull"] as ArrayMesh
+		d_hull.material_override = _mat_hull
+		d_root.add_child(d_hull)
 
-	var dl_ring := MeshInstance3D.new()
-	dl_ring.mesh = drone_ring
-	dl_ring.material_override = _wing_strip_mat
-	_drone_left.add_child(dl_ring)
+		var d_dark := MeshInstance3D.new()
+		d_dark.mesh = drone_meshes["dark"] as ArrayMesh
+		d_dark.material_override = _mat_dark_armor
+		d_root.add_child(d_dark)
 
-	_drone_right = Node3D.new()
-	_drone_right.position = Vector3(2.65, 0.25, -0.15)
-	add_child(_drone_right)
+		var d_neon := MeshInstance3D.new()
+		d_neon.mesh = drone_meshes["neon"] as ArrayMesh
+		d_neon.material_override = _wing_strip_mat
+		d_root.add_child(d_neon)
 
-	var dr_core := MeshInstance3D.new()
-	dr_core.mesh = drone_sphere
-	dr_core.material_override = mat_drone
-	dr_core.set_instance_shader_parameter("plasma_color", drone_col)
-	dr_core.set_instance_shader_parameter("core_sharpness", 4.0)
-	_drone_right.add_child(dr_core)
+		# Компактный объёмный плазменный факел реактивного микро-двигателя сзади (+Z)
+		var d_jet := MeshInstance3D.new()
+		d_jet.mesh = jet_sphere
+		d_jet.material_override = mat_drone_jet
+		d_jet.position = Vector3(0.0, 0.0, 0.66)
+		d_jet.scale = Vector3(0.85, 0.72, 2.15)
+		d_jet.set_instance_shader_parameter("plasma_color", drone_col)
+		d_jet.set_instance_shader_parameter("core_sharpness", 4.2)
+		d_root.add_child(d_jet)
 
-	var dr_ring := MeshInstance3D.new()
-	dr_ring.mesh = drone_ring
-	dr_ring.material_override = _wing_strip_mat
-	_drone_right.add_child(dr_ring)
+		drone_nodes.append(d_root)
 
+	_drone_left = drone_nodes[0]
+	_drone_right = drone_nodes[1]
 	set_drones_active(false)
 
 
@@ -624,6 +624,10 @@ func trigger_muzzle_flash(is_heavy: bool = false) -> void:
 		_muzzle_light.light_energy = _muzzle_flash_energy
 
 
+func trigger_drone_recoil() -> void:
+	_drone_recoil = maxf(_drone_recoil, 0.16)
+
+
 func is_damage_invulnerable() -> bool:
 	return _damage_invuln_timer > 0.0
 
@@ -763,13 +767,23 @@ func update_glider(
 			_shield_shader_mat.set_shader_parameter("shield_color", shield_col)
 			_shield_shader_mat.set_shader_parameter("intensity", total_int)
 
-	# Анимация крыльевых 3D-дронов
+	# Анимация боевых крыльевых 3D-дронов (держат курс по -Z, синхронно кренятся с глайдером и отдают при залпе!)
+	if _drone_recoil > 0.0:
+		_drone_recoil = maxf(0.0, _drone_recoil - delta * 1.45)
 	if _drones_enabled and _drone_left != null and _drone_right != null:
-		var bob: float = sin(_time_accum * 4.2) * 0.22
-		_drone_left.position = Vector3(-2.65, 0.25 + bob, -0.15)
-		_drone_right.position = Vector3(2.65, 0.25 - bob, -0.15)
-		_drone_left.rotation.y += delta * 2.6
-		_drone_right.rotation.y -= delta * 2.6
+		var bob: float = sin(_time_accum * 4.2) * 0.16
+		var drone_rot_alpha: float = 1.0 - exp(-9.5 * delta)
+		var target_d_roll: float = desired_roll * 0.85
+		var target_d_pitch: float = desired_pitch * 0.78
+		var target_d_yaw: float = desired_yaw * 0.75
+		_drone_left.position = Vector3(-2.68, 0.24 + bob, -0.12 + _drone_recoil)
+		_drone_right.position = Vector3(2.68, 0.24 - bob, -0.12 + _drone_recoil)
+		_drone_left.rotation.z = lerp_angle(_drone_left.rotation.z, target_d_roll + 0.08, drone_rot_alpha)
+		_drone_right.rotation.z = lerp_angle(_drone_right.rotation.z, target_d_roll - 0.08, drone_rot_alpha)
+		_drone_left.rotation.x = lerp_angle(_drone_left.rotation.x, target_d_pitch, drone_rot_alpha)
+		_drone_right.rotation.x = lerp_angle(_drone_right.rotation.x, target_d_pitch, drone_rot_alpha)
+		_drone_left.rotation.y = lerp_angle(_drone_left.rotation.y, target_d_yaw, drone_rot_alpha)
+		_drone_right.rotation.y = lerp_angle(_drone_right.rotation.y, target_d_yaw, drone_rot_alpha)
 
 
 func update_target_lock(has_target: bool, target_world_pos: Vector3, delta: float) -> void:
@@ -834,8 +848,8 @@ func get_nose_muzzle_position() -> Vector3:
 func get_drone_muzzle_positions() -> Array[Vector3]:
 	if not _drones_enabled or _drone_left == null or _drone_right == null:
 		return _empty_vec3_cache
-	_drone_muzzle_cache[0] = _drone_left.global_position + Vector3(0.0, 0.0, -0.6)
-	_drone_muzzle_cache[1] = _drone_right.global_position + Vector3(0.0, 0.0, -0.6)
+	_drone_muzzle_cache[0] = _drone_left.global_position + Vector3(0.0, -0.05, -0.88)
+	_drone_muzzle_cache[1] = _drone_right.global_position + Vector3(0.0, -0.05, -0.88)
 	return _drone_muzzle_cache
 
 

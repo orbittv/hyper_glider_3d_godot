@@ -310,6 +310,46 @@ static func get_glider_meshes() -> Dictionary:
 	return res
 
 
+static func get_wing_drone_meshes() -> Dictionary:
+	if _cache.has("wing_drone"):
+		return _cache["wing_drone"] as Dictionary
+
+	# 1. Основная гранёная броня боевого модуля (клиновидный корпус + стреловидные мини-крылья, нос в -Z)
+	var st_hull := SurfaceTool.new()
+	st_hull.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_lofted_hull(st_hull, [
+		{"z": -0.74, "rx": 0.04, "ry_top": 0.03, "ry_bot": 0.03, "y_off": 0.0, "bevel": 0.58},
+		{"z": -0.32, "rx": 0.24, "ry_top": 0.13, "ry_bot": 0.10, "y_off": 0.0, "bevel": 0.62},
+		{"z": 0.22, "rx": 0.28, "ry_top": 0.14, "ry_bot": 0.11, "y_off": 0.0, "bevel": 0.66},
+		{"z": 0.54, "rx": 0.18, "ry_top": 0.10, "ry_bot": 0.09, "y_off": 0.0, "bevel": 0.62}
+	])
+	# Хищные стреловидные боевые крылышки
+	_add_swept_wing(st_hull, 0.22, 0.64, -0.26, 0.34, 0.08, 0.44, 0.0, -0.05, 0.11, 0.045, true)
+
+	# 2. Тёмная оружейная броня (спаренные передние плазменные стволы + наклонные кили-стабилизаторы)
+	var st_dark := SurfaceTool.new()
+	st_dark.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Спаренные боевые стволы-пушки под носом (-Z)
+	_add_chamfered_pod(st_dark, Vector3(0.20, -0.06, -0.52), Vector3(0.10, 0.09, 0.68), 0.58, 0.85, true)
+	# Наклонные V-стабилизаторы дрона
+	_add_beveled_fin(st_dark, 0.22, 0.38, 0.08, 0.34, -0.04, 0.42, 0.16, 0.48, 0.065, 0.035, true)
+
+	# 3. Неоновые элементы (визор целеуказания на носу + световоды кромок крыльев + спинной реактор)
+	var st_neon := SurfaceTool.new()
+	st_neon.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_chamfered_pod(st_neon, Vector3(0.0, 0.12, -0.26), Vector3(0.28, 0.055, 0.24), 0.55, 0.82, false)
+	_add_swept_wing(st_neon, 0.25, 0.62, -0.27, -0.18, 0.07, 0.15, 0.035, -0.02, 0.038, 0.028, true)
+	_add_chamfered_pod(st_neon, Vector3(0.20, -0.06, -0.84), Vector3(0.07, 0.06, 0.08), 0.70, 0.85, true)
+
+	var res: Dictionary = {
+		"hull": st_hull.commit(),
+		"dark": st_dark.commit(),
+		"neon": st_neon.commit()
+	}
+	_cache["wing_drone"] = res
+	return res
+
+
 static func get_glider_kit_meshes(kit_id: int) -> Dictionary:
 	var key: String = "kit_%d" % kit_id
 	if _cache.has(key):
