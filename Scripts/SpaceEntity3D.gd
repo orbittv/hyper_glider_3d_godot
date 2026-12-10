@@ -73,7 +73,11 @@ var _hit_flash_cd: float = 0.0
 var _base_rock_mat: Material
 
 # Статический кэш процедурно сгенерированных 3D-скал и материалов
-static var _rock_meshes: Array[ArrayMesh] = []
+static var high_detail_geometry: bool = true
+static var _rock_meshes_low: Array[ArrayMesh] = []
+static var _rock_meshes_high: Array[ArrayMesh] = []
+static var _crystal_meshes_low: Array[ArrayMesh] = []
+static var _crystal_meshes_high: Array[ArrayMesh] = []
 static var _mat_rock_brown: ShaderMaterial
 static var _mat_rock_slate: ShaderMaterial
 static var _mat_rock_crystal: ShaderMaterial
@@ -133,8 +137,15 @@ func _exit_tree() -> void:
 	boss_aim_points.clear()
 
 
+static func set_high_detail_geometry(enabled: bool) -> void:
+	high_detail_geometry = enabled
+
+
 static func clear_static_caches() -> void:
-	_rock_meshes.clear()
+	_rock_meshes_low.clear()
+	_rock_meshes_high.clear()
+	_crystal_meshes_low.clear()
+	_crystal_meshes_high.clear()
 	_orb_materials.clear()
 	_orb_colors_map.clear()
 	_mat_rock_brown = null
@@ -206,7 +217,7 @@ static func build_shader_warmup_cluster() -> Node3D:
 	]
 	for i: int in range(mats.size()):
 		var mi := MeshInstance3D.new()
-		mi.mesh = _bh_disk_mesh if mats[i] == _mat_black_hole_disk else _rock_meshes[0]
+		mi.mesh = _bh_disk_mesh if mats[i] == _mat_black_hole_disk else _rock_meshes_low[0]
 		mi.material_override = mats[i]
 		mi.scale = Vector3.ONE * 0.05
 		mi.position = Vector3(float(i - 5) * 0.15, 0.0, 0.0)
@@ -215,12 +226,20 @@ static func build_shader_warmup_cluster() -> Node3D:
 
 
 static func _ensure_shared_assets() -> void:
-	if not _rock_meshes.is_empty():
+	if not _rock_meshes_low.is_empty():
 		return
 
-	# Генерируем 8 уникальных гранёных 3D-мешей метеоритов с кратерами и хребтами
-	for i: int in range(8):
-		_rock_meshes.append(_generate_procedural_asteroid_mesh(101 + i * 73))
+	# Генерируем икосферные 3D-астероиды (без полюсов!):
+	# Эконом/обломки = subdiv 2 (320 тр.), Высокий (МАКС) = subdiv 3 (1280 тр.) + кратеры и запечённый vertex AO
+	for i: int in range(6):
+		var seed_i: int = 101 + i * 73
+		_rock_meshes_low.append(_generate_icosphere_asteroid_mesh(seed_i, 2, false))
+		_rock_meshes_high.append(_generate_icosphere_asteroid_mesh(seed_i, 3, false))
+	# Кристаллоносные астероиды с торчащими 6-гранными кристаллическими шпилями
+	for j: int in range(4):
+		var seed_c: int = 521 + j * 97
+		_crystal_meshes_low.append(_generate_icosphere_asteroid_mesh(seed_c, 2, true))
+		_crystal_meshes_high.append(_generate_icosphere_asteroid_mesh(seed_c, 3, true))
 
 	var rock_shader := load("res://Shaders/MeteorRock3D.gdshader") as Shader
 
@@ -244,13 +263,13 @@ static func _ensure_shared_assets() -> void:
 
 	_mat_rock_crystal = ShaderMaterial.new()
 	_mat_rock_crystal.shader = rock_shader
-	_mat_rock_crystal.set_shader_parameter("base_rock_color", Color(0.14, 0.45, 0.72))
-	_mat_rock_crystal.set_shader_parameter("ridge_color", Color(0.52, 0.94, 1.0))
-	_mat_rock_crystal.set_shader_parameter("rim_color", Color(0.65, 0.45, 1.0))
-	_mat_rock_crystal.set_shader_parameter("crack_color", Color(0.24, 0.96, 1.0))
-	_mat_rock_crystal.set_shader_parameter("crack_intensity", 0.95)
-	_mat_rock_crystal.set_shader_parameter("metallic_val", 0.78)
-	_mat_rock_crystal.set_shader_parameter("roughness_val", 0.22)
+	_mat_rock_crystal.set_shader_parameter("base_rock_color", Color(0.11, 0.24, 0.42))
+	_mat_rock_crystal.set_shader_parameter("ridge_color", Color(0.46, 0.94, 1.0))
+	_mat_rock_crystal.set_shader_parameter("rim_color", Color(0.66, 0.42, 1.0))
+	_mat_rock_crystal.set_shader_parameter("crack_color", Color(0.28, 0.98, 1.0))
+	_mat_rock_crystal.set_shader_parameter("crack_intensity", 0.85)
+	_mat_rock_crystal.set_shader_parameter("metallic_val", 0.48)
+	_mat_rock_crystal.set_shader_parameter("roughness_val", 0.56)
 
 	_mat_rock_bomb_green = ShaderMaterial.new()
 	_mat_rock_bomb_green.shader = rock_shader
@@ -513,85 +532,226 @@ static func _generate_octahedron_crystal_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-static func _generate_procedural_asteroid_mesh(seed_val: int) -> ArrayMesh:
+static func _add_outward_tri(
+	st: SurfaceTool,
+	v0: Vector3,
+	v1: Vector3,
+	v2: Vector3,
+	c0: Color,
+	c1: Color,
+	c2: Color,
+	center_ref: Vector3
+) -> void:
+	# В Godot 4 лицевая грань имеет CW-обход (внешняя нормаль = (v2 - v0) x (v1 - v0))
+	var n: Vector3 = (v2 - v0).cross(v1 - v0)
+	var tri_center: Vector3 = (v0 + v1 + v2) * (1.0 / 3.0)
+	if n.dot(tri_center - center_ref) < 0.0:
+		var tmp_v: Vector3 = v1
+		v1 = v2
+		v2 = tmp_v
+		var tmp_c: Color = c1
+		c1 = c2
+		c2 = tmp_c
+		n = -n
+	var n_len: float = n.length()
+	if n_len < 0.00001:
+		return
+	n /= n_len
+	st.set_normal(n)
+	st.set_color(c0)
+	st.add_vertex(v0)
+	st.set_normal(n)
+	st.set_color(c1)
+	st.add_vertex(v1)
+	st.set_normal(n)
+	st.set_color(c2)
+	st.add_vertex(v2)
+
+
+static func _build_unit_icosphere_tris(subdivisions: int) -> Array[Vector3]:
+	var t: float = (1.0 + sqrt(5.0)) * 0.5
+	var base_verts: Array[Vector3] = [
+		Vector3(-1.0, t, 0.0).normalized(),
+		Vector3(1.0, t, 0.0).normalized(),
+		Vector3(-1.0, -t, 0.0).normalized(),
+		Vector3(1.0, -t, 0.0).normalized(),
+		Vector3(0.0, -1.0, t).normalized(),
+		Vector3(0.0, 1.0, t).normalized(),
+		Vector3(0.0, -1.0, -t).normalized(),
+		Vector3(0.0, 1.0, -t).normalized(),
+		Vector3(t, 0.0, -1.0).normalized(),
+		Vector3(t, 0.0, 1.0).normalized(),
+		Vector3(-t, 0.0, -1.0).normalized(),
+		Vector3(-t, 0.0, 1.0).normalized()
+	]
+	var face_idx: Array[int] = [
+		0, 11, 5,  0, 5, 1,   0, 1, 7,   0, 7, 10,  0, 10, 11,
+		1, 5, 9,   5, 11, 4,  11, 10, 2, 10, 7, 6,  7, 1, 8,
+		3, 9, 4,   3, 4, 2,   3, 2, 6,   3, 6, 8,   3, 8, 9,
+		4, 9, 5,   2, 4, 11,  6, 2, 10,  8, 6, 7,   9, 8, 1
+	]
+	var tris: Array[Vector3] = []
+	tris.resize(face_idx.size())
+	for i: int in range(face_idx.size()):
+		tris[i] = base_verts[face_idx[i]]
+
+	for _s: int in range(subdivisions):
+		var next_tris: Array[Vector3] = []
+		next_tris.resize(tris.size() * 4)
+		var out_i: int = 0
+		for i: int in range(0, tris.size(), 3):
+			var a: Vector3 = tris[i]
+			var b: Vector3 = tris[i + 1]
+			var c: Vector3 = tris[i + 2]
+			var ab: Vector3 = (a + b).normalized()
+			var bc: Vector3 = (b + c).normalized()
+			var ca: Vector3 = (c + a).normalized()
+			next_tris[out_i] = a;  next_tris[out_i + 1] = ab; next_tris[out_i + 2] = ca
+			next_tris[out_i + 3] = b;  next_tris[out_i + 4] = bc; next_tris[out_i + 5] = ab
+			next_tris[out_i + 6] = c;  next_tris[out_i + 7] = ca; next_tris[out_i + 8] = bc
+			next_tris[out_i + 9] = ab; next_tris[out_i + 10] = bc; next_tris[out_i + 11] = ca
+			out_i += 12
+		tris = next_tris
+	return tris
+
+
+static func _append_crystal_spire(
+	st: SurfaceTool,
+	base_dir: Vector3,
+	base_radius: float,
+	shaft_len: float,
+	tip_len: float,
+	rng: RandomNumberGenerator
+) -> void:
+	var axis: Vector3 = base_dir.normalized()
+	var ref_up: Vector3 = Vector3.UP if absf(axis.y) < 0.85 else Vector3.RIGHT
+	var tangent: Vector3 = axis.cross(ref_up).normalized()
+	var bitangent: Vector3 = axis.cross(tangent).normalized()
+
+	var root_center: Vector3 = axis * 0.62
+	var shoulder_center: Vector3 = axis * (0.86 + shaft_len)
+	var tip_pos: Vector3 = axis * (0.86 + shaft_len + tip_len)
+	var spire_center: Vector3 = (root_center + tip_pos) * 0.5
+
+	var sides: int = 6
+	var rot_off: float = rng.randf_range(0.0, TAU)
+	var root_ring: Array[Vector3] = []
+	var top_ring: Array[Vector3] = []
+	for i: int in range(sides):
+		var a: float = rot_off + float(i) * (TAU / float(sides))
+		var radial: Vector3 = tangent * cos(a) + bitangent * sin(a)
+		root_ring.append(root_center + radial * (base_radius * 1.12))
+		top_ring.append(shoulder_center + radial * (base_radius * 0.78))
+
+	var col_root := Color(0.46, 1.0, 0.25, 1.0)
+	var col_mid := Color(0.92, 1.0, 0.0, 1.0)
+	var col_tip := Color(1.0, 1.0, 0.0, 1.0)
+
+	for i: int in range(sides):
+		var j: int = (i + 1) % sides
+		var r0: Vector3 = root_ring[i]
+		var r1: Vector3 = root_ring[j]
+		var t0: Vector3 = top_ring[i]
+		var t1: Vector3 = top_ring[j]
+		_add_outward_tri(st, r0, r1, t0, col_root, col_root, col_mid, spire_center)
+		_add_outward_tri(st, r1, t1, t0, col_root, col_mid, col_mid, spire_center)
+		_add_outward_tri(st, t0, t1, tip_pos, col_mid, col_mid, col_tip, spire_center)
+
+
+static func _generate_icosphere_asteroid_mesh(seed_val: int, subdivisions: int, with_crystal_spires: bool) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_val
+
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_val
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	noise.frequency = 0.95
+	noise.frequency = 0.88
 	noise.fractal_octaves = 3
 
-	var crater_noise := FastNoiseLite.new()
-	crater_noise.seed = seed_val + 999
-	crater_noise.noise_type = FastNoiseLite.TYPE_CELLULAR
-	crater_noise.frequency = 1.25
+	var ridge_noise := FastNoiseLite.new()
+	ridge_noise.seed = seed_val + 409
+	ridge_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	ridge_noise.frequency = 1.65
+	ridge_noise.fractal_octaves = 2
 
-	var lat_steps: int = 9
-	var lon_steps: int = 14
+	# Детерминированные ударные кратеры с параболической чашей и приподнятым валом выброса
+	var crater_count: int = 7 if subdivisions >= 3 else 5
+	var crater_dirs: Array[Vector3] = []
+	var crater_rads: Array[float] = []
+	var crater_depths: Array[float] = []
+	var crater_rims: Array[float] = []
+	for _c: int in range(crater_count):
+		var c_dir := Vector3(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0))
+		if c_dir.length_squared() < 0.001:
+			c_dir = Vector3.UP
+		crater_dirs.append(c_dir.normalized())
+		crater_rads.append(rng.randf_range(0.28, 0.56))
+		crater_depths.append(rng.randf_range(0.12, 0.23))
+		crater_rims.append(rng.randf_range(0.045, 0.088))
 
-	# Предвычисляем деформированную сетку вершин на единичной сфере
-	var grid: Array = []
-	for lat_i: int in range(lat_steps + 1):
-		var v: float = float(lat_i) / float(lat_steps)
-		var phi: float = v * PI
-		var sin_phi: float = sin(phi)
-		var cos_phi: float = cos(phi)
+	# Индивидуальная асимметрия глыбы для каждого сида
+	var stretch := Vector3(
+		rng.randf_range(0.92, 1.15),
+		rng.randf_range(0.80, 0.98),
+		rng.randf_range(0.90, 1.14)
+	)
 
-		var row: PackedVector3Array = PackedVector3Array()
-		row.resize(lon_steps)
-		for lon_i: int in range(lon_steps):
-			var u: float = float(lon_i) / float(lon_steps)
-			var theta: float = u * TAU
-			var dir := Vector3(sin_phi * cos(theta), cos_phi, sin_phi * sin(theta))
-			if lat_i == 0:
-				dir = Vector3.UP
-			elif lat_i == lat_steps:
-				dir = Vector3.DOWN
-
-			var n1: float = noise.get_noise_3dv(dir * 1.45)
-			var n2: float = crater_noise.get_noise_3dv(dir * 1.35)
-			var disp: float = 1.0 + n1 * 0.28 - maxf(0.0, n2 + 0.25) * 0.22
-			# Лёгкая асимметрия формы валуна
-			var stretch := Vector3(1.08, 0.88, 1.02)
-			row[lon_i] = dir * disp * stretch
-		grid.append(row)
-
+	var unit_tris: Array[Vector3] = _build_unit_icosphere_tris(subdivisions)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	for lat_i: int in range(lat_steps):
-		var row_curr: PackedVector3Array = grid[lat_i]
-		var row_next: PackedVector3Array = grid[lat_i + 1]
-		for lon_i: int in range(lon_steps):
-			var next_lon: int = (lon_i + 1) % lon_steps
-			var p00: Vector3 = row_curr[lon_i]
-			var p10: Vector3 = row_curr[next_lon]
-			var p01: Vector3 = row_next[lon_i]
-			var p11: Vector3 = row_next[next_lon]
+	for i: int in range(0, unit_tris.size(), 3):
+		var pts: Array[Vector3] = []
+		var cols: Array[Color] = []
+		pts.resize(3)
+		cols.resize(3)
+		for k: int in range(3):
+			var dir: Vector3 = unit_tris[i + k]
+			var n_macro: float = noise.get_noise_3dv(dir * 1.25)
+			var n_ridge: float = 1.0 - absf(ridge_noise.get_noise_3dv(dir * 2.15))
+			var n_fine: float = noise.get_noise_3dv(dir * 4.1)
 
-			if lat_i > 0:
-				var n_a: Vector3 = (p01 - p00).cross(p10 - p00).normalized()
-				st.set_normal(n_a)
-				st.add_vertex(p00)
-				st.set_normal(n_a)
-				st.add_vertex(p10)
-				st.set_normal(n_a)
-				st.add_vertex(p01)
+			var disp: float = 1.0 + n_macro * 0.21 + (n_ridge - 0.55) * 0.14 + n_fine * 0.04
+			var ao: float = clampf(0.84 + n_macro * 0.16 + (n_ridge - 0.5) * 0.14, 0.55, 1.0)
+			var crevice: float = clampf((0.55 - n_ridge) * 1.1, 0.0, 1.0)
 
-			if lat_i < lat_steps - 1:
-				var n_b: Vector3 = (p01 - p10).cross(p11 - p10).normalized()
-				st.set_normal(n_b)
-				st.add_vertex(p10)
-				st.set_normal(n_b)
-				st.add_vertex(p11)
-				st.set_normal(n_b)
-				st.add_vertex(p01)
+			for c_idx: int in range(crater_count):
+				var chord: float = dir.distance_to(crater_dirs[c_idx])
+				var x: float = chord / crater_rads[c_idx]
+				if x < 1.0:
+					var bowl: float = 1.0 - x * x
+					disp -= crater_depths[c_idx] * bowl
+					ao -= bowl * 0.42
+					crevice = maxf(crevice, bowl * 0.92)
+				if x >= 0.72 and x < 1.52:
+					var rim_t: float = exp(-pow((x - 1.04) / 0.21, 2.0))
+					disp += crater_rims[c_idx] * rim_t
+					ao += rim_t * 0.11
+
+			pts[k] = dir * maxf(0.62, disp) * stretch
+			cols[k] = Color(clampf(ao, 0.36, 1.0), 0.0, clampf(crevice, 0.0, 1.0), 1.0)
+
+		_add_outward_tri(st, pts[0], pts[1], pts[2], cols[0], cols[1], cols[2], Vector3.ZERO)
+
+	if with_crystal_spires:
+		var spire_count: int = 9 if subdivisions >= 3 else 7
+		var golden_angle: float = PI * (3.0 - sqrt(5.0))
+		for s_i: int in range(spire_count):
+			var y: float = 1.0 - (float(s_i) + 0.5) / float(spire_count) * 2.0
+			var r_ring: float = sqrt(maxf(0.0, 1.0 - y * y))
+			var theta: float = golden_angle * float(s_i) + rng.randf_range(-0.35, 0.35)
+			var s_dir := Vector3(cos(theta) * r_ring, y, sin(theta) * r_ring).normalized()
+			var base_r: float = rng.randf_range(0.15, 0.24)
+			var shaft_l: float = rng.randf_range(0.24, 0.46)
+			var tip_l: float = rng.randf_range(0.16, 0.28)
+			_append_crystal_spire(st, s_dir, base_r, shaft_l, tip_l, rng)
 
 	return st.commit()
 
 
 static func get_shared_rock_mesh(idx: int) -> ArrayMesh:
 	_ensure_shared_assets()
-	return _rock_meshes[posmod(idx, _rock_meshes.size())]
+	return _rock_meshes_low[posmod(idx, _rock_meshes_low.size())]
 
 
 func setup_entity(
@@ -742,7 +902,12 @@ func setup_entity(
 
 func _build_meteor_visual(variant_type: int) -> void:
 	_rock_mesh_inst = MeshInstance3D.new()
-	_rock_mesh_inst.mesh = _rock_meshes[randi() % _rock_meshes.size()]
+	if variant_type == 3:
+		var c_pool: Array[ArrayMesh] = _crystal_meshes_high if high_detail_geometry else _crystal_meshes_low
+		_rock_mesh_inst.mesh = c_pool[randi() % c_pool.size()]
+	else:
+		var r_pool: Array[ArrayMesh] = _rock_meshes_high if high_detail_geometry else _rock_meshes_low
+		_rock_mesh_inst.mesh = r_pool[randi() % r_pool.size()]
 	_rock_mesh_inst.scale = Vector3.ONE * radius
 
 	if variant_type == 1:

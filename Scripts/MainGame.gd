@@ -233,6 +233,7 @@ func _ready() -> void:
 
 
 func _apply_3d_quality_settings() -> void:
+	SpaceEntity3D.set_high_detail_geometry(_config.high_quality_3d)
 	if _env3d != null:
 		_env3d.set_high_quality_mode(_config.high_quality_3d)
 	if _glider != null:
