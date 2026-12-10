@@ -146,6 +146,7 @@ static func clear_static_caches() -> void:
 	_rock_meshes_high.clear()
 	_crystal_meshes_low.clear()
 	_crystal_meshes_high.clear()
+	ProceduralShipMesh3D.clear_static_caches()
 	_orb_materials.clear()
 	_orb_colors_map.clear()
 	_mat_rock_brown = null
@@ -988,13 +989,12 @@ func _build_boost_ring_visual() -> void:
 
 func _build_sniper_visual() -> void:
 	_base_rock_mat = _mat_sniper_hull
-	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(0.88, 0.92, 1.38))
-	_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_sniper_hull, Vector3(0.0, 0.0, 1.95), Vector3(0.85, 1.0, 0.55), Vector3(90.0, 45.0, 0.0))
-	for side: float in [-1.0, 1.0]:
-		_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 0.95, 0.0, -0.1), Vector3(0.62, 1.0, 1.15), Vector3(0.0, side * 28.0, -side * 18.0))
+	var meshes: Dictionary = ProceduralShipMesh3D.get_sniper_meshes()
+	_rock_mesh_inst = _add_mesh_part(_visual_root, meshes["hull"] as ArrayMesh, _mat_sniper_hull)
+	_add_mesh_part(_visual_root, meshes["neon"] as ArrayMesh, _mat_boss_phantom_neon)
 	_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 1.45, Vector3(90.0, 0.0, 0.0))
-	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.92, 0.28, 1.0, 0.95), Vector3(0.0, 0.08, 0.55), Vector3.ONE * 1.05, 4.4)
-	_add_volumetric_plasma_sphere(_visual_root, Color(0.84, 0.28, 1.0, 0.88), Vector3(0.0, 0.0, -1.05), Vector3(0.58, 0.50, 1.25), 3.8)
+	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.92, 0.28, 1.0, 0.95), Vector3(0.0, 0.14, 0.45), Vector3.ONE * 1.05, 4.4)
+	_add_volumetric_plasma_sphere(_visual_root, Color(0.84, 0.28, 1.0, 0.88), Vector3(0.0, 0.0, -1.25), Vector3(0.58, 0.50, 1.25), 3.8)
 
 	# Луч лазерного целеуказателя Снайпера (ориентируется в мировых координатах на глайдера)
 	_sniper_sight_inst = _add_mesh_part(self, _sniper_sight_mesh, _mat_sniper_sight)
@@ -1010,13 +1010,12 @@ func _build_black_hole_visual() -> void:
 
 func _build_interceptor_visual() -> void:
 	_base_rock_mat = _mat_enemy_hull
-	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull)
-	_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, 1.55), Vector3(0.92, 0.82, 0.52), Vector3(90.0, 45.0, 0.0))
-	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, -0.2))
-	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.05, 0.32), Vector3(0.96, 0.45, 0.22))
-	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.50, 0.94), Vector3(0.0, 0.14, 0.25), Vector3.ONE * 0.92, 4.4)
+	var meshes: Dictionary = ProceduralShipMesh3D.get_interceptor_meshes()
+	_rock_mesh_inst = _add_mesh_part(_visual_root, meshes["hull"] as ArrayMesh, _mat_enemy_hull)
+	_add_mesh_part(_visual_root, meshes["neon"] as ArrayMesh, _mat_enemy_neon)
+	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.50, 0.94), Vector3(0.0, 0.18, 0.25), Vector3.ONE * 0.92, 4.4)
 	for side_th: float in [-0.42, 0.42]:
-		_add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.48, 0.86), Vector3(side_th, 0.0, -0.82), Vector3(0.48, 0.40, 1.05), 3.8)
+		_add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.48, 0.86), Vector3(side_th, 0.0, -0.95), Vector3(0.48, 0.40, 1.05), 3.8)
 
 
 func _build_boss_3d_visual() -> void:
@@ -1027,13 +1026,10 @@ func _build_boss_3d_visual() -> void:
 	match boss_archetype:
 		BossArchetype.PHANTOM_SNIPER:
 			_base_rock_mat = _mat_sniper_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(2.15, 1.85, 3.2))
-			_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_sniper_hull, Vector3(0.0, 0.0, 4.35), Vector3(2.1, 2.2, 1.3), Vector3(90.0, 45.0, 0.0))
-			for side: float in [-1.0, 1.0]:
-				var blade_rot := Vector3(0.0, side * 32.0, -side * 16.0)
-				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 2.55, 0.0, -0.35), Vector3(1.65, 1.9, 2.35), blade_rot)
-				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_phantom_neon, Vector3(side * 2.65, 0.12, 0.55), Vector3(1.55, 0.65, 0.35), blade_rot)
-			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.86, 0.28, 1.0, 0.96), Vector3(0.0, 0.15, 0.85), Vector3.ONE * 2.45, 4.2)
+			var bm_p: Dictionary = ProceduralShipMesh3D.get_boss_meshes(1)
+			_rock_mesh_inst = _add_mesh_part(_visual_root, bm_p["hull"] as ArrayMesh, _mat_sniper_hull)
+			_add_mesh_part(_visual_root, bm_p["neon"] as ArrayMesh, _mat_boss_phantom_neon)
+			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.86, 0.28, 1.0, 0.96), Vector3(0.0, 0.18, 0.85), Vector3.ONE * 2.45, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_phantom_neon, Vector3.ZERO, Vector3.ONE * 3.85)
 
 			# До 3 лазерных целеуказателей Босса-Снайпера (2 в обычной фазе, 3 в Ярости)
@@ -1044,12 +1040,11 @@ func _build_boss_3d_visual() -> void:
 
 		BossArchetype.SWARM_CARRIER:
 			_base_rock_mat = _mat_boss_carrier_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3.ZERO, Vector3(3.8, 2.0, 2.6))
-			for side_p: float in [-3.5, 3.5]:
-				_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_boss_carrier_hull, Vector3(side_p, -0.15, 3.25), Vector3(1.5, 1.4, 1.15), Vector3(90.0, 45.0, 0.0))
+			var bm_c: Dictionary = ProceduralShipMesh3D.get_boss_meshes(2)
+			_rock_mesh_inst = _add_mesh_part(_visual_root, bm_c["hull"] as ArrayMesh, _mat_boss_carrier_hull)
+			_add_mesh_part(_visual_root, bm_c["neon"] as ArrayMesh, _mat_boss_carrier_neon)
 			for side: float in [-1.0, 1.0]:
-				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3(side * 3.5, -0.15, 0.2), Vector3(1.55, 1.85, 2.4))
-				_add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.94), Vector3(side * 3.5, -0.15, 1.65), Vector3(1.25, 0.95, 0.95), 3.8)
+				_add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.94), Vector3(side * 3.45, -0.15, 2.35), Vector3(1.25, 0.95, 0.95), 3.8)
 			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.96), Vector3.ZERO, Vector3.ONE * 2.8, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_carrier_neon, Vector3.ZERO, Vector3.ONE * 4.6)
 
@@ -1064,12 +1059,9 @@ func _build_boss_3d_visual() -> void:
 
 		BossArchetype.OMEGA_DREADNOUGHT:
 			_base_rock_mat = _mat_boss_omega_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(3.15, 2.35, 2.85))
-			_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_boss_omega_hull, Vector3(0.0, 0.0, 3.95), Vector3(2.8, 2.1, 1.65), Vector3(90.0, 45.0, 0.0))
-			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(2.85, 2.5, 2.4))
-			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_omega_neon, Vector3(0.0, 0.06, 0.95), Vector3(2.80, 0.85, 0.30))
-			for side: float in [-1.0, 1.0]:
-				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_neon, Vector3(side * 3.85, 0.45, 0.85), Vector3(0.72, 0.72, 1.8))
+			var bm_o: Dictionary = ProceduralShipMesh3D.get_boss_meshes(3)
+			_rock_mesh_inst = _add_mesh_part(_visual_root, bm_o["hull"] as ArrayMesh, _mat_boss_omega_hull)
+			_add_mesh_part(_visual_root, bm_o["neon"] as ArrayMesh, _mat_boss_omega_neon)
 			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.66, 0.16, 0.96), Vector3.ZERO, Vector3.ONE * 3.15, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_omega_neon, Vector3.ZERO, Vector3.ONE * 4.65)
 			var ring_b: MeshInstance3D = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 3.9, Vector3(65.0, 35.0, 0.0))
@@ -1078,10 +1070,9 @@ func _build_boss_3d_visual() -> void:
 		_:
 			# TITAN_CRUISER
 			_base_rock_mat = _mat_enemy_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.85, 2.15, 2.45))
-			_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, 3.55), Vector3(2.5, 1.9, 1.45), Vector3(90.0, 45.0, 0.0))
-			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.5, 2.2, 2.2))
-			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.06, 0.85), Vector3(2.45, 0.80, 0.28))
+			var bm_t: Dictionary = ProceduralShipMesh3D.get_boss_meshes(0)
+			_rock_mesh_inst = _add_mesh_part(_visual_root, bm_t["hull"] as ArrayMesh, _mat_enemy_hull)
+			_add_mesh_part(_visual_root, bm_t["neon"] as ArrayMesh, _mat_enemy_neon)
 			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.26, 0.52, 0.96), Vector3.ZERO, Vector3.ONE * 2.85, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 4.2)
 

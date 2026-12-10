@@ -238,6 +238,7 @@ func _apply_3d_quality_settings() -> void:
 		_env3d.set_high_quality_mode(_config.high_quality_3d)
 	if _glider != null:
 		_glider.set_dynamic_lights_enabled(_config.high_quality_3d)
+		_glider.set_high_detail_geometry(_config.high_quality_3d)
 
 
 func _notification(what: int) -> void:

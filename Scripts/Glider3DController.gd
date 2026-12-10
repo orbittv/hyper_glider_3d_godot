@@ -31,6 +31,7 @@ var _jet_mat: ShaderMaterial
 var _wing_strip_left: MeshInstance3D
 var _wing_strip_right: MeshInstance3D
 var _wing_strip_mat: StandardMaterial3D
+var _high_detail_inst: MeshInstance3D
 var _mat_hull: ShaderMaterial
 var _mat_dark_armor: ShaderMaterial
 var _mat_cockpit: StandardMaterial3D
@@ -125,143 +126,48 @@ func _build_glider_3d_model() -> void:
 	_wing_strip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_wing_strip_mat.albedo_color = Color(0.22, 0.95, 1.0)
 
-	# 1. Центральный фюзеляж
-	var fuselage := MeshInstance3D.new()
-	var fus_box := BoxMesh.new()
-	fus_box.size = Vector3(0.88, 0.42, 2.35)
-	fuselage.mesh = fus_box
-	fuselage.material_override = mat_hull
-	fuselage.position = Vector3(0.0, 0.0, -0.15)
-	_hull_root.add_child(fuselage)
+	# Консолидированная гранёная 3D-геометрия глайдера (4 Draw Calls вместо 18 примитивов!)
+	var glider_meshes: Dictionary = ProceduralShipMesh3D.get_glider_meshes()
 
-	# 2. Острый носовой обтекатель (-Z)
-	var nose := MeshInstance3D.new()
-	var nose_cyl := CylinderMesh.new()
-	nose_cyl.top_radius = 0.02
-	nose_cyl.bottom_radius = 0.44
-	nose_cyl.height = 1.55
-	nose_cyl.radial_segments = 6
-	nose.mesh = nose_cyl
-	nose.material_override = mat_hull
-	nose.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-	nose.scale = Vector3(1.0, 1.0, 0.58)
-	nose.position = Vector3(0.0, -0.02, -2.05)
-	_hull_root.add_child(nose)
+	# 1. Основной корпус и стреловидные крылья с острой кромкой
+	var hull_mi := MeshInstance3D.new()
+	hull_mi.mesh = glider_meshes["hull"] as ArrayMesh
+	hull_mi.material_override = mat_hull
+	_hull_root.add_child(hull_mi)
 
-	# 3. Светящаяся кабина пилота (Кокпит сверху)
+	# 2. Тёмная броня (V-tail кили, угловые винглеты и боковые воздухозаборники)
+	var dark_mi := MeshInstance3D.new()
+	dark_mi.mesh = glider_meshes["dark"] as ArrayMesh
+	dark_mi.material_override = mat_dark_armor
+	_hull_root.add_child(dark_mi)
+
+	# 3. Гранёная истребительная кабина пилота (Кокпит сверху)
 	var cockpit := MeshInstance3D.new()
-	var cock_mesh := CapsuleMesh.new()
-	cock_mesh.radius = 0.25
-	cock_mesh.height = 1.35
-	cock_mesh.radial_segments = 12
-	cock_mesh.rings = 6
-	cockpit.mesh = cock_mesh
+	cockpit.mesh = glider_meshes["cockpit"] as ArrayMesh
 	cockpit.material_override = mat_cockpit
-	cockpit.rotation_degrees = Vector3(84.0, 0.0, 0.0)
-	cockpit.scale = Vector3(1.05, 1.0, 0.68)
-	cockpit.position = Vector3(0.0, 0.20, -0.52)
 	_hull_root.add_child(cockpit)
 
-	# 4. Стреловидные основные крылья (левое и правое)
-	var wing_box := BoxMesh.new()
-	wing_box.size = Vector3(1.85, 0.11, 0.92)
-
-	var wing_l := MeshInstance3D.new()
-	wing_l.mesh = wing_box
-	wing_l.material_override = mat_hull
-	wing_l.position = Vector3(-1.22, -0.03, 0.15)
-	wing_l.rotation_degrees = Vector3(0.0, 22.0, 6.0)
-	_hull_root.add_child(wing_l)
-
-	var wing_r := MeshInstance3D.new()
-	wing_r.mesh = wing_box
-	wing_r.material_override = mat_hull
-	wing_r.position = Vector3(1.22, -0.03, 0.15)
-	wing_r.rotation_degrees = Vector3(0.0, -22.0, -6.0)
-	_hull_root.add_child(wing_r)
-
-	# Неоновые полосы вдоль передней кромки крыльев
-	var strip_box := BoxMesh.new()
-	strip_box.size = Vector3(1.78, 0.05, 0.10)
-
+	# 4. Неоновые световоды вдоль кромок крыльев, V-килей и винглетов
 	_wing_strip_left = MeshInstance3D.new()
-	_wing_strip_left.mesh = strip_box
+	_wing_strip_left.mesh = glider_meshes["neon"] as ArrayMesh
 	_wing_strip_left.material_override = _wing_strip_mat
-	_wing_strip_left.position = Vector3(0.0, 0.05, -0.42)
-	wing_l.add_child(_wing_strip_left)
+	_hull_root.add_child(_wing_strip_left)
+	_wing_strip_right = _wing_strip_left
 
-	_wing_strip_right = MeshInstance3D.new()
-	_wing_strip_right.mesh = strip_box
-	_wing_strip_right.material_override = _wing_strip_mat
-	_wing_strip_right.position = Vector3(0.0, 0.05, -0.42)
-	wing_r.add_child(_wing_strip_right)
+	# 5. Микро-детализация корпуса (пилоны, радиаторы, киль) — включается на Высокой графике (МАКС)
+	_high_detail_inst = MeshInstance3D.new()
+	_high_detail_inst.mesh = glider_meshes["high_detail"] as ArrayMesh
+	_high_detail_inst.material_override = mat_dark_armor
+	_hull_root.add_child(_high_detail_inst)
 
-	# Законцовки крыльев (Winglets) с неоновыми габаритными маяками для хищного 3D-силуэта
-	var winglet_box := BoxMesh.new()
-	winglet_box.size = Vector3(0.09, 0.46, 0.72)
+	# Якоря законцовок крыльев (для плазменных шлейфов при крене и манёврах)
+	_wingtip_beacon_left = Node3D.new()
+	_wingtip_beacon_left.position = Vector3(-2.26, 0.34, 0.62)
+	_hull_root.add_child(_wingtip_beacon_left)
 
-	var winglet_l := MeshInstance3D.new()
-	winglet_l.mesh = winglet_box
-	winglet_l.material_override = mat_dark_armor
-	winglet_l.position = Vector3(-0.92, 0.16, 0.06)
-	winglet_l.rotation_degrees = Vector3(-12.0, 0.0, 24.0)
-	wing_l.add_child(winglet_l)
-
-	var winglet_r := MeshInstance3D.new()
-	winglet_r.mesh = winglet_box
-	winglet_r.material_override = mat_dark_armor
-	winglet_r.position = Vector3(0.92, 0.16, 0.06)
-	winglet_r.rotation_degrees = Vector3(-12.0, 0.0, -24.0)
-	wing_r.add_child(winglet_r)
-
-	var beacon_box := BoxMesh.new()
-	beacon_box.size = Vector3(0.11, 0.07, 0.66)
-	var beacon_l := MeshInstance3D.new()
-	beacon_l.mesh = beacon_box
-	beacon_l.material_override = _wing_strip_mat
-	beacon_l.position = Vector3(0.0, 0.22, 0.0)
-	winglet_l.add_child(beacon_l)
-	_wingtip_beacon_left = beacon_l
-
-	var beacon_r := MeshInstance3D.new()
-	beacon_r.mesh = beacon_box
-	beacon_r.material_override = _wing_strip_mat
-	beacon_r.position = Vector3(0.0, 0.22, 0.0)
-	winglet_r.add_child(beacon_r)
-	_wingtip_beacon_right = beacon_r
-
-	# 5. Наклонные хвостовые стабилизаторы (V-Tail, отлично видны сзади и сверху!)
-	var fin_box := BoxMesh.new()
-	fin_box.size = Vector3(0.10, 0.76, 0.88)
-
-	var fin_l := MeshInstance3D.new()
-	fin_l.mesh = fin_box
-	fin_l.material_override = mat_dark_armor
-	fin_l.position = Vector3(-0.56, 0.36, 0.58)
-	fin_l.rotation_degrees = Vector3(-16.0, 0.0, 26.0)
-	_hull_root.add_child(fin_l)
-
-	var fin_r := MeshInstance3D.new()
-	fin_r.mesh = fin_box
-	fin_r.material_override = mat_dark_armor
-	fin_r.position = Vector3(0.56, 0.36, 0.58)
-	fin_r.rotation_degrees = Vector3(-16.0, 0.0, -26.0)
-	_hull_root.add_child(fin_r)
-
-	# Неоновые верхушки стабилизаторов
-	var fin_tip_box := BoxMesh.new()
-	fin_tip_box.size = Vector3(0.12, 0.08, 0.84)
-	var fin_tip_l := MeshInstance3D.new()
-	fin_tip_l.mesh = fin_tip_box
-	fin_tip_l.material_override = _wing_strip_mat
-	fin_tip_l.position = Vector3(0.0, 0.38, 0.0)
-	fin_l.add_child(fin_tip_l)
-
-	var fin_tip_r := MeshInstance3D.new()
-	fin_tip_r.mesh = fin_tip_box
-	fin_tip_r.material_override = _wing_strip_mat
-	fin_tip_r.position = Vector3(0.0, 0.38, 0.0)
-	fin_r.add_child(fin_tip_r)
+	_wingtip_beacon_right = Node3D.new()
+	_wingtip_beacon_right.position = Vector3(2.26, 0.34, 0.62)
+	_hull_root.add_child(_wingtip_beacon_right)
 
 	# 6. Оружейные плазменные стволы под крыльями (с визуальным ходом отдачи при стрельбе)
 	var gun_cyl := CylinderMesh.new()
@@ -359,75 +265,50 @@ func _build_glider_3d_model() -> void:
 
 
 func _build_hull_geometry_kits() -> void:
-	# Корпус 0 («КВАНТ-СТРАЖ»): чистый классический хребет-гребень с неоновой кромкой
+	# Корпус 0 («КВАНТ-СТРАЖ»): гранёный спинной гребень стабилизации с неоновой кромкой
 	_kit_quantum = Node3D.new()
 	_hull_root.add_child(_kit_quantum)
-	var spine_box := BoxMesh.new()
-	spine_box.size = Vector3(0.11, 0.14, 1.18)
-	var spine_mi := MeshInstance3D.new()
-	spine_mi.mesh = spine_box
-	spine_mi.material_override = _mat_dark_armor
-	spine_mi.position = Vector3(0.0, 0.24, 0.42)
-	_kit_quantum.add_child(spine_mi)
-	var spine_neon_box := BoxMesh.new()
-	spine_neon_box.size = Vector3(0.06, 0.05, 1.12)
-	var spine_neon := MeshInstance3D.new()
-	spine_neon.mesh = spine_neon_box
-	spine_neon.material_override = _wing_strip_mat
-	spine_neon.position = Vector3(0.0, 0.32, 0.42)
-	_kit_quantum.add_child(spine_neon)
+	var k0: Dictionary = ProceduralShipMesh3D.get_glider_kit_meshes(0)
+	var k0_dark := MeshInstance3D.new()
+	k0_dark.mesh = k0["dark"] as ArrayMesh
+	k0_dark.material_override = _mat_dark_armor
+	_kit_quantum.add_child(k0_dark)
+	var k0_neon := MeshInstance3D.new()
+	k0_neon.mesh = k0["neon"] as ArrayMesh
+	k0_neon.material_override = _wing_strip_mat
+	_kit_quantum.add_child(k0_neon)
 
-	# Корпус 1 («АПЕКС-ПЕРЕХВАТЧИК»): носовые ПГО-канарды и сдвоенные скоростные кили-лезвия
+	# Корпус 1 («АПЕКС-ПЕРЕХВАТЧИК»): гранёные носовые ПГО-канарды и сдвоенные скоростные кили-лезвия
 	_kit_apex = Node3D.new()
 	_kit_apex.visible = false
 	_hull_root.add_child(_kit_apex)
-	var canard_box := BoxMesh.new()
-	canard_box.size = Vector3(0.86, 0.07, 0.34)
-	var canard_strip_box := BoxMesh.new()
-	canard_strip_box.size = Vector3(0.82, 0.04, 0.08)
-	var speed_fin_box := BoxMesh.new()
-	speed_fin_box.size = Vector3(0.07, 0.54, 0.72)
-	for side_a: float in [-1.0, 1.0]:
-		var canard := MeshInstance3D.new()
-		canard.mesh = canard_box
-		canard.material_override = _mat_hull
-		canard.position = Vector3(side_a * 0.62, -0.01, -1.34)
-		canard.rotation_degrees = Vector3(0.0, -side_a * 28.0, -side_a * 8.0)
-		_kit_apex.add_child(canard)
+	var k1: Dictionary = ProceduralShipMesh3D.get_glider_kit_meshes(1)
+	var k1_hull := MeshInstance3D.new()
+	k1_hull.mesh = k1["hull"] as ArrayMesh
+	k1_hull.material_override = _mat_hull
+	_kit_apex.add_child(k1_hull)
+	var k1_dark := MeshInstance3D.new()
+	k1_dark.mesh = k1["dark"] as ArrayMesh
+	k1_dark.material_override = _mat_dark_armor
+	_kit_apex.add_child(k1_dark)
+	var k1_neon := MeshInstance3D.new()
+	k1_neon.mesh = k1["neon"] as ArrayMesh
+	k1_neon.material_override = _wing_strip_mat
+	_kit_apex.add_child(k1_neon)
 
-		var c_strip := MeshInstance3D.new()
-		c_strip.mesh = canard_strip_box
-		c_strip.material_override = _wing_strip_mat
-		c_strip.position = Vector3(0.0, 0.03, -0.15)
-		canard.add_child(c_strip)
-
-		var s_fin := MeshInstance3D.new()
-		s_fin.mesh = speed_fin_box
-		s_fin.material_override = _mat_dark_armor
-		s_fin.position = Vector3(side_a * 0.26, 0.38, 0.24)
-		s_fin.rotation_degrees = Vector3(-20.0, 0.0, -side_a * 8.0)
-		_kit_apex.add_child(s_fin)
-
-	# Корпус 2 («КРЕЙСЕР ТИТАН»): тяжёлые боковые броне-спонсоны и спинной купольный эмиттер щита
+	# Корпус 2 («КРЕЙСЕР ТИТАН»): тяжёлые скошенные броне-спонсоны и спинной купольный эмиттер щита
 	_kit_titan = Node3D.new()
 	_kit_titan.visible = false
 	_hull_root.add_child(_kit_titan)
-	var sponson_box := BoxMesh.new()
-	sponson_box.size = Vector3(0.42, 0.26, 1.54)
-	var sponson_trim := BoxMesh.new()
-	sponson_trim.size = Vector3(0.10, 0.08, 1.46)
-	for side_t: float in [-1.0, 1.0]:
-		var sp := MeshInstance3D.new()
-		sp.mesh = sponson_box
-		sp.material_override = _mat_dark_armor
-		sp.position = Vector3(side_t * 0.78, 0.11, -0.04)
-		_kit_titan.add_child(sp)
-
-		var sp_neon := MeshInstance3D.new()
-		sp_neon.mesh = sponson_trim
-		sp_neon.material_override = _wing_strip_mat
-		sp_neon.position = Vector3(side_t * 0.17, 0.14, 0.0)
-		sp.add_child(sp_neon)
+	var k2: Dictionary = ProceduralShipMesh3D.get_glider_kit_meshes(2)
+	var k2_dark := MeshInstance3D.new()
+	k2_dark.mesh = k2["dark"] as ArrayMesh
+	k2_dark.material_override = _mat_dark_armor
+	_kit_titan.add_child(k2_dark)
+	var k2_neon := MeshInstance3D.new()
+	k2_neon.mesh = k2["neon"] as ArrayMesh
+	k2_neon.material_override = _wing_strip_mat
+	_kit_titan.add_child(k2_neon)
 
 	var dome_em_mesh := SphereMesh.new()
 	dome_em_mesh.radius = 0.23
@@ -451,27 +332,19 @@ func _build_hull_geometry_kits() -> void:
 	dome_ring.position = Vector3(0.0, 0.28, 0.36)
 	_kit_titan.add_child(dome_ring)
 
-	# Корпус 3 («ФАНТОМ ОМЕГА»): хищные внешние стреловидные перья крыльев и парящее кольцо сингулярности
+	# Корпус 3 («ФАНТОМ ОМЕГА»): хищные серповидные внешние перья крыльев и парящее кольцо сингулярности
 	_kit_omega = Node3D.new()
 	_kit_omega.visible = false
 	_hull_root.add_child(_kit_omega)
-	var scythe_box := BoxMesh.new()
-	scythe_box.size = Vector3(0.92, 0.07, 0.40)
-	var scythe_neon_box := BoxMesh.new()
-	scythe_neon_box.size = Vector3(0.88, 0.05, 0.09)
-	for side_o: float in [-1.0, 1.0]:
-		var scythe := MeshInstance3D.new()
-		scythe.mesh = scythe_box
-		scythe.material_override = _mat_hull
-		scythe.position = Vector3(side_o * 2.15, 0.12, -0.22)
-		scythe.rotation_degrees = Vector3(0.0, side_o * 34.0, -side_o * 14.0)
-		_kit_omega.add_child(scythe)
-
-		var sc_neon := MeshInstance3D.new()
-		sc_neon.mesh = scythe_neon_box
-		sc_neon.material_override = _wing_strip_mat
-		sc_neon.position = Vector3(0.0, 0.04, -0.17)
-		scythe.add_child(sc_neon)
+	var k3: Dictionary = ProceduralShipMesh3D.get_glider_kit_meshes(3)
+	var k3_hull := MeshInstance3D.new()
+	k3_hull.mesh = k3["hull"] as ArrayMesh
+	k3_hull.material_override = _mat_hull
+	_kit_omega.add_child(k3_hull)
+	var k3_neon := MeshInstance3D.new()
+	k3_neon.mesh = k3["neon"] as ArrayMesh
+	k3_neon.material_override = _wing_strip_mat
+	_kit_omega.add_child(k3_neon)
 
 	var halo_torus := TorusMesh.new()
 	halo_torus.inner_radius = 0.44
@@ -730,6 +603,11 @@ func set_dynamic_lights_enabled(enabled: bool) -> void:
 		_engine_light.visible = enabled
 	if _muzzle_light != null:
 		_muzzle_light.visible = enabled
+
+
+func set_high_detail_geometry(enabled: bool) -> void:
+	if _high_detail_inst != null:
+		_high_detail_inst.visible = enabled
 
 
 func trigger_shield_flash(is_damage: bool = true) -> void:
