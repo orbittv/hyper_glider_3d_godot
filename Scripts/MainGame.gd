@@ -832,10 +832,11 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 		return
 
 	# Плавное FPS-независимое следование камеры сзади и сверху за 3D-глайдером в бою
+	# (коэффициент 0.74 по X удерживает оба крыла, 3D-обвес и дронов внутри портретного экрана 9:16 даже у самого края!)
 	var desired_cam_pos := Vector3(
-		g_pos.x * 0.58,
-		g_pos.y * 0.48 + 3.35,
-		9.2
+		g_pos.x * 0.74,
+		g_pos.y * 0.54 + 3.45,
+		9.6
 	)
 
 	if _cam_shake > 0.0:
@@ -850,8 +851,8 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 	_camera.position = _camera.position.lerp(desired_cam_pos, cam_alpha)
 
 	var look_target := Vector3(
-		g_pos.x * 0.76,
-		g_pos.y * 0.64 + 0.30,
+		g_pos.x * 0.84,
+		g_pos.y * 0.66 + 0.26,
 		-24.0
 	)
 	_camera.look_at(look_target, Vector3.UP)
@@ -2413,13 +2414,13 @@ func _build_hud_ui() -> void:
 		sp.add_child(sl)
 		_slot_labels.append(sl)
 
-	# 4. Индикатор текущего сектора и баннер событий под верхним блоком HUD
-	_lbl_sector = UiBuilder.create_label("СЕКТОР I: КВАНТОВАЯ БЕЗДНА", 12, Color(0.65, 0.88, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 2)
+	# 4. Индикатор текущего сектора и баннер событий под верхним блоком HUD (усиленная тёмная обводка против ярких звёзд!)
+	_lbl_sector = UiBuilder.create_label("СЕКТОР I: КВАНТОВАЯ БЕЗДНА", 12, Color(0.68, 0.90, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 4)
 	_lbl_sector.position = Vector2(16.0, 152.0)
 	_lbl_sector.size = Vector2(VIEW_W - 32.0, 20.0)
 	_hud_root.add_child(_lbl_sector)
 
-	_lbl_banner = UiBuilder.create_label("", 16, Color(0.35, 0.98, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3)
+	_lbl_banner = UiBuilder.create_label("", 16, Color(0.35, 0.98, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 5)
 	_lbl_banner.position = Vector2(16.0, 174.0)
 	_lbl_banner.size = Vector2(VIEW_W - 32.0, 42.0)
 	_lbl_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -2449,11 +2450,12 @@ func _build_hud_ui() -> void:
 	var boss_bar_stack := Control.new()
 	boss_bar_stack.custom_minimum_size = Vector2(0.0, 10.0)
 	boss_vbox.add_child(boss_bar_stack)
+	# Контрастный полупрозрачный бело-серебристый шлейф урона (отлично виден на всех 4 Боссах, включая золотое «Ядро Омега»!)
 	_bar_boss_trail = UiBuilder.create_neon_progress_bar(
 		10.0,
-		Color(0.06, 0.01, 0.03, 0.95),
+		Color(0.04, 0.01, 0.04, 0.96),
 		Color(0.0, 0.0, 0.0, 0.0),
-		Color(1.0, 0.88, 0.36, 0.92),
+		Color(0.96, 0.98, 1.0, 0.34),
 		5,
 		0
 	)

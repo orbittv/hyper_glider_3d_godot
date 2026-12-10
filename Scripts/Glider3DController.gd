@@ -31,8 +31,8 @@ var _jet_mat: ShaderMaterial
 var _wing_strip_left: MeshInstance3D
 var _wing_strip_right: MeshInstance3D
 var _wing_strip_mat: StandardMaterial3D
-var _mat_hull: StandardMaterial3D
-var _mat_dark_armor: StandardMaterial3D
+var _mat_hull: ShaderMaterial
+var _mat_dark_armor: ShaderMaterial
 var _mat_cockpit: StandardMaterial3D
 var _mat_burner: StandardMaterial3D
 var _hull_neon_color: Color = Color(0.22, 0.95, 1.0)
@@ -92,18 +92,25 @@ func _build_glider_3d_model() -> void:
 	_hull_root = Node3D.new()
 	add_child(_hull_root)
 
-	# Материалы корпуса глайдера (динамически перекрашиваются при смене 3D-корпуса в Ангаре)
-	_mat_hull = StandardMaterial3D.new()
-	_mat_hull.albedo_color = Color(0.14, 0.21, 0.35)
-	_mat_hull.metallic = 0.78
-	_mat_hull.roughness = 0.26
-	var mat_hull: StandardMaterial3D = _mat_hull
+	# Материалы корпуса глайдера с неоновым Fresnel-контуром (крылья и обвесы чётко читаются на фоне тёмного космоса)
+	var armor_shader := load("res://Shaders/ShipArmor3D.gdshader") as Shader
+	_mat_hull = ShaderMaterial.new()
+	_mat_hull.shader = armor_shader
+	_mat_hull.set_shader_parameter("armor_color", Color(0.15, 0.23, 0.38))
+	_mat_hull.set_shader_parameter("rim_color", Color(0.22, 0.95, 1.0))
+	_mat_hull.set_shader_parameter("rim_strength", 0.68)
+	_mat_hull.set_shader_parameter("metallic_val", 0.78)
+	_mat_hull.set_shader_parameter("roughness_val", 0.25)
+	var mat_hull: ShaderMaterial = _mat_hull
 
-	_mat_dark_armor = StandardMaterial3D.new()
-	_mat_dark_armor.albedo_color = Color(0.07, 0.11, 0.20)
-	_mat_dark_armor.metallic = 0.85
-	_mat_dark_armor.roughness = 0.32
-	var mat_dark_armor: StandardMaterial3D = _mat_dark_armor
+	_mat_dark_armor = ShaderMaterial.new()
+	_mat_dark_armor.shader = armor_shader
+	_mat_dark_armor.set_shader_parameter("armor_color", Color(0.08, 0.12, 0.22))
+	_mat_dark_armor.set_shader_parameter("rim_color", Color(0.22, 0.95, 1.0))
+	_mat_dark_armor.set_shader_parameter("rim_strength", 0.52)
+	_mat_dark_armor.set_shader_parameter("metallic_val", 0.85)
+	_mat_dark_armor.set_shader_parameter("roughness_val", 0.30)
+	var mat_dark_armor: ShaderMaterial = _mat_dark_armor
 
 	_mat_cockpit = StandardMaterial3D.new()
 	_mat_cockpit.albedo_color = Color(0.15, 0.88, 1.0, 0.92)
@@ -511,9 +518,8 @@ func _build_wing_drones() -> void:
 	drone_ring.rings = 12
 	drone_ring.ring_segments = 8
 
-	var mat_drone := StandardMaterial3D.new()
-	mat_drone.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat_drone.albedo_color = Color(0.28, 1.0, 0.76)
+	var mat_drone: ShaderMaterial = WeaponProjectile3D.get_shared_plasma_material()
+	var drone_col := Color(0.24, 1.0, 0.78, 0.96)
 
 	_drone_left = Node3D.new()
 	_drone_left.position = Vector3(-2.65, 0.25, -0.15)
@@ -522,6 +528,8 @@ func _build_wing_drones() -> void:
 	var dl_core := MeshInstance3D.new()
 	dl_core.mesh = drone_sphere
 	dl_core.material_override = mat_drone
+	dl_core.set_instance_shader_parameter("plasma_color", drone_col)
+	dl_core.set_instance_shader_parameter("core_sharpness", 4.0)
 	_drone_left.add_child(dl_core)
 
 	var dl_ring := MeshInstance3D.new()
@@ -536,6 +544,8 @@ func _build_wing_drones() -> void:
 	var dr_core := MeshInstance3D.new()
 	dr_core.mesh = drone_sphere
 	dr_core.material_override = mat_drone
+	dr_core.set_instance_shader_parameter("plasma_color", drone_col)
+	dr_core.set_instance_shader_parameter("core_sharpness", 4.0)
 	_drone_right.add_child(dr_core)
 
 	var dr_ring := MeshInstance3D.new()
@@ -687,9 +697,11 @@ func apply_hull_skin(hull_id: int, barrel_cd_mult: float = 1.0) -> void:
 	_hull_tail_color = tail_c
 
 	if _mat_hull != null:
-		_mat_hull.albedo_color = hull_c
+		_mat_hull.set_shader_parameter("armor_color", hull_c)
+		_mat_hull.set_shader_parameter("rim_color", neon_c)
 	if _mat_dark_armor != null:
-		_mat_dark_armor.albedo_color = dark_c
+		_mat_dark_armor.set_shader_parameter("armor_color", dark_c)
+		_mat_dark_armor.set_shader_parameter("rim_color", neon_c)
 	if _mat_cockpit != null:
 		_mat_cockpit.albedo_color = cock_c
 		_mat_cockpit.emission = Color(cock_c.r, cock_c.g, cock_c.b)

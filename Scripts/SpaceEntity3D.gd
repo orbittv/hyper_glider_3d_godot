@@ -79,26 +79,26 @@ static var _mat_rock_slate: ShaderMaterial
 static var _mat_rock_crystal: ShaderMaterial
 static var _mat_rock_bomb_green: ShaderMaterial
 static var _mat_rock_bomb_gold: ShaderMaterial
-static var _mat_hit_flash: StandardMaterial3D
+static var _mat_hit_flash: ShaderMaterial
 static var _mat_plasma_green_core: StandardMaterial3D
 static var _mat_plasma_gold_core: StandardMaterial3D
 static var _mat_black_hole_void: StandardMaterial3D
 static var _mat_black_hole_disk: ShaderMaterial
-static var _mat_enemy_hull: StandardMaterial3D
+static var _mat_enemy_hull: ShaderMaterial
 static var _mat_enemy_neon: StandardMaterial3D
 static var _mat_boss_core: StandardMaterial3D
 static var _mat_boss_phantom_neon: StandardMaterial3D
 static var _mat_boss_phantom_core: StandardMaterial3D
-static var _mat_boss_carrier_hull: StandardMaterial3D
+static var _mat_boss_carrier_hull: ShaderMaterial
 static var _mat_boss_carrier_neon: StandardMaterial3D
 static var _mat_boss_carrier_core: StandardMaterial3D
-static var _mat_boss_omega_hull: StandardMaterial3D
+static var _mat_boss_omega_hull: ShaderMaterial
 static var _mat_boss_omega_neon: StandardMaterial3D
 static var _mat_boss_omega_core: StandardMaterial3D
 static var _mat_quantum_crystal: StandardMaterial3D
 static var _mat_quantum_crystal_halo: StandardMaterial3D
 static var _mat_gold_crystal: StandardMaterial3D
-static var _mat_sniper_hull: StandardMaterial3D
+static var _mat_sniper_hull: ShaderMaterial
 static var _mat_sniper_sight: ShaderMaterial
 static var _mat_boost_ring: StandardMaterial3D
 static var _orb_materials: Dictionary = {}
@@ -113,6 +113,7 @@ static var _bh_void_mesh: SphereMesh
 static var _bh_disk_mesh: QuadMesh
 static var _enemy_body_mesh: BoxMesh
 static var _enemy_wing_mesh: BoxMesh
+static var _enemy_prow_mesh: CylinderMesh
 
 const WEAPON_ORB_KINDS: Array[Kind] = [
 	Kind.ORB_WEAPON_PLASMA,
@@ -172,6 +173,7 @@ static func clear_static_caches() -> void:
 	_bh_disk_mesh = null
 	_enemy_body_mesh = null
 	_enemy_wing_mesh = null
+	_enemy_prow_mesh = null
 
 
 static func warm_up_assets() -> void:
@@ -198,6 +200,7 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_boss_core,
 		_mat_boss_carrier_hull,
 		_mat_boss_omega_hull,
+		_mat_hit_flash,
 		FxManager3D.get_shared_fx_material(),
 		WeaponProjectile3D.get_shared_plasma_material()
 	]
@@ -269,13 +272,17 @@ static func _ensure_shared_assets() -> void:
 	_mat_rock_bomb_gold.set_shader_parameter("metallic_val", 0.26)
 	_mat_rock_bomb_gold.set_shader_parameter("roughness_val", 0.62)
 
-	_mat_hit_flash = StandardMaterial3D.new()
-	_mat_hit_flash.albedo_color = Color(0.78, 0.90, 1.0)
-	_mat_hit_flash.roughness = 0.32
-	_mat_hit_flash.metallic = 0.45
-	_mat_hit_flash.emission_enabled = true
-	_mat_hit_flash.emission = Color(0.42, 0.82, 1.0)
-	_mat_hit_flash.emission_energy_multiplier = 1.15
+	var armor_shader := load("res://Shaders/ShipArmor3D.gdshader") as Shader
+	# Энергетический импульс попадания с ярким Fresnel-контуром (вместо сплошной белой заливки «кирпичом»!)
+	_mat_hit_flash = ShaderMaterial.new()
+	_mat_hit_flash.shader = armor_shader
+	_mat_hit_flash.set_shader_parameter("armor_color", Color(0.30, 0.44, 0.62))
+	_mat_hit_flash.set_shader_parameter("rim_color", Color(0.62, 0.98, 1.0))
+	_mat_hit_flash.set_shader_parameter("rim_strength", 2.15)
+	_mat_hit_flash.set_shader_parameter("rim_power", 2.1)
+	_mat_hit_flash.set_shader_parameter("metallic_val", 0.65)
+	_mat_hit_flash.set_shader_parameter("roughness_val", 0.22)
+	_mat_hit_flash.set_shader_parameter("base_emission", 0.36)
 
 	_mat_plasma_green_core = StandardMaterial3D.new()
 	_mat_plasma_green_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -324,10 +331,20 @@ static func _ensure_shared_assets() -> void:
 	_enemy_wing_mesh = BoxMesh.new()
 	_enemy_wing_mesh.size = Vector3(3.1, 0.12, 0.95)
 
-	_mat_enemy_hull = StandardMaterial3D.new()
-	_mat_enemy_hull.albedo_color = Color(0.18, 0.08, 0.16)
-	_mat_enemy_hull.metallic = 0.82
-	_mat_enemy_hull.roughness = 0.25
+	# Гранёный ромбовидный носовой обтекатель (8 треугольников) для хищного силуэта врагов и 3D-Боссов
+	_enemy_prow_mesh = CylinderMesh.new()
+	_enemy_prow_mesh.top_radius = 0.04
+	_enemy_prow_mesh.bottom_radius = 0.56
+	_enemy_prow_mesh.height = 1.65
+	_enemy_prow_mesh.radial_segments = 4
+
+	_mat_enemy_hull = ShaderMaterial.new()
+	_mat_enemy_hull.shader = armor_shader
+	_mat_enemy_hull.set_shader_parameter("armor_color", Color(0.20, 0.08, 0.17))
+	_mat_enemy_hull.set_shader_parameter("rim_color", Color(1.0, 0.26, 0.52))
+	_mat_enemy_hull.set_shader_parameter("rim_strength", 0.85)
+	_mat_enemy_hull.set_shader_parameter("metallic_val", 0.82)
+	_mat_enemy_hull.set_shader_parameter("roughness_val", 0.25)
 
 	_mat_enemy_neon = StandardMaterial3D.new()
 	_mat_enemy_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -349,10 +366,13 @@ static func _ensure_shared_assets() -> void:
 	_mat_boss_phantom_core.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_mat_boss_phantom_core.albedo_color = Color(0.86, 0.28, 1.0, 0.92)
 
-	_mat_boss_carrier_hull = StandardMaterial3D.new()
-	_mat_boss_carrier_hull.albedo_color = Color(0.08, 0.22, 0.18)
-	_mat_boss_carrier_hull.metallic = 0.80
-	_mat_boss_carrier_hull.roughness = 0.26
+	_mat_boss_carrier_hull = ShaderMaterial.new()
+	_mat_boss_carrier_hull.shader = armor_shader
+	_mat_boss_carrier_hull.set_shader_parameter("armor_color", Color(0.09, 0.24, 0.20))
+	_mat_boss_carrier_hull.set_shader_parameter("rim_color", Color(0.24, 1.0, 0.68))
+	_mat_boss_carrier_hull.set_shader_parameter("rim_strength", 0.88)
+	_mat_boss_carrier_hull.set_shader_parameter("metallic_val", 0.80)
+	_mat_boss_carrier_hull.set_shader_parameter("roughness_val", 0.25)
 
 	_mat_boss_carrier_neon = StandardMaterial3D.new()
 	_mat_boss_carrier_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -364,10 +384,13 @@ static func _ensure_shared_assets() -> void:
 	_mat_boss_carrier_core.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_mat_boss_carrier_core.albedo_color = Color(0.24, 1.0, 0.68, 0.92)
 
-	_mat_boss_omega_hull = StandardMaterial3D.new()
-	_mat_boss_omega_hull.albedo_color = Color(0.24, 0.14, 0.08)
-	_mat_boss_omega_hull.metallic = 0.88
-	_mat_boss_omega_hull.roughness = 0.20
+	_mat_boss_omega_hull = ShaderMaterial.new()
+	_mat_boss_omega_hull.shader = armor_shader
+	_mat_boss_omega_hull.set_shader_parameter("armor_color", Color(0.26, 0.16, 0.09))
+	_mat_boss_omega_hull.set_shader_parameter("rim_color", Color(1.0, 0.78, 0.24))
+	_mat_boss_omega_hull.set_shader_parameter("rim_strength", 0.92)
+	_mat_boss_omega_hull.set_shader_parameter("metallic_val", 0.88)
+	_mat_boss_omega_hull.set_shader_parameter("roughness_val", 0.20)
 
 	_mat_boss_omega_neon = StandardMaterial3D.new()
 	_mat_boss_omega_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -403,10 +426,13 @@ static func _ensure_shared_assets() -> void:
 	_mat_gold_crystal.emission = Color(1.0, 0.72, 0.16)
 	_mat_gold_crystal.emission_energy_multiplier = 2.05
 
-	_mat_sniper_hull = StandardMaterial3D.new()
-	_mat_sniper_hull.albedo_color = Color(0.16, 0.06, 0.26)
-	_mat_sniper_hull.metallic = 0.86
-	_mat_sniper_hull.roughness = 0.20
+	_mat_sniper_hull = ShaderMaterial.new()
+	_mat_sniper_hull.shader = armor_shader
+	_mat_sniper_hull.set_shader_parameter("armor_color", Color(0.18, 0.08, 0.30))
+	_mat_sniper_hull.set_shader_parameter("rim_color", Color(0.86, 0.32, 1.0))
+	_mat_sniper_hull.set_shader_parameter("rim_strength", 0.90)
+	_mat_sniper_hull.set_shader_parameter("metallic_val", 0.86)
+	_mat_sniper_hull.set_shader_parameter("roughness_val", 0.20)
 
 	_mat_sniper_sight = ShaderMaterial.new()
 	_mat_sniper_sight.shader = load("res://Shaders/LaserBeam3D.gdshader") as Shader
@@ -798,6 +824,7 @@ func _build_boost_ring_visual() -> void:
 func _build_sniper_visual() -> void:
 	_base_rock_mat = _mat_sniper_hull
 	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(0.88, 0.92, 1.38))
+	_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_sniper_hull, Vector3(0.0, 0.0, 1.95), Vector3(0.85, 1.0, 0.55), Vector3(90.0, 45.0, 0.0))
 	for side: float in [-1.0, 1.0]:
 		_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 0.95, 0.0, -0.1), Vector3(0.62, 1.0, 1.15), Vector3(0.0, side * 28.0, -side * 18.0))
 	_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 1.45, Vector3(90.0, 0.0, 0.0))
@@ -819,6 +846,7 @@ func _build_black_hole_visual() -> void:
 func _build_interceptor_visual() -> void:
 	_base_rock_mat = _mat_enemy_hull
 	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull)
+	_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, 1.55), Vector3(0.92, 0.82, 0.52), Vector3(90.0, 45.0, 0.0))
 	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, -0.2))
 	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.05, 0.32), Vector3(0.96, 0.45, 0.22))
 	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.50, 0.94), Vector3(0.0, 0.14, 0.25), Vector3.ONE * 0.92, 4.4)
@@ -834,7 +862,8 @@ func _build_boss_3d_visual() -> void:
 	match boss_archetype:
 		BossArchetype.PHANTOM_SNIPER:
 			_base_rock_mat = _mat_sniper_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(2.4, 2.0, 3.6))
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_sniper_hull, Vector3.ZERO, Vector3(2.15, 1.85, 3.2))
+			_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_sniper_hull, Vector3(0.0, 0.0, 4.35), Vector3(2.1, 2.2, 1.3), Vector3(90.0, 45.0, 0.0))
 			for side: float in [-1.0, 1.0]:
 				var blade_rot := Vector3(0.0, side * 32.0, -side * 16.0)
 				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 2.55, 0.0, -0.35), Vector3(1.65, 1.9, 2.35), blade_rot)
@@ -850,7 +879,9 @@ func _build_boss_3d_visual() -> void:
 
 		BossArchetype.SWARM_CARRIER:
 			_base_rock_mat = _mat_boss_carrier_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3.ZERO, Vector3(4.2, 2.2, 2.8))
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3.ZERO, Vector3(3.8, 2.0, 2.6))
+			for side_p: float in [-3.5, 3.5]:
+				_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_boss_carrier_hull, Vector3(side_p, -0.15, 3.25), Vector3(1.5, 1.4, 1.15), Vector3(90.0, 45.0, 0.0))
 			for side: float in [-1.0, 1.0]:
 				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3(side * 3.5, -0.15, 0.2), Vector3(1.55, 1.85, 2.4))
 				_add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.94), Vector3(side * 3.5, -0.15, 1.65), Vector3(1.25, 0.95, 0.95), 3.8)
@@ -868,8 +899,10 @@ func _build_boss_3d_visual() -> void:
 
 		BossArchetype.OMEGA_DREADNOUGHT:
 			_base_rock_mat = _mat_boss_omega_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(3.6, 2.7, 3.1))
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(3.15, 2.35, 2.85))
+			_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_boss_omega_hull, Vector3(0.0, 0.0, 3.95), Vector3(2.8, 2.1, 1.65), Vector3(90.0, 45.0, 0.0))
 			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(2.85, 2.5, 2.4))
+			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_omega_neon, Vector3(0.0, 0.06, 0.95), Vector3(2.80, 0.85, 0.30))
 			for side: float in [-1.0, 1.0]:
 				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_neon, Vector3(side * 3.85, 0.45, 0.85), Vector3(0.72, 0.72, 1.8))
 			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.66, 0.16, 0.96), Vector3.ZERO, Vector3.ONE * 3.15, 4.2)
@@ -880,8 +913,10 @@ func _build_boss_3d_visual() -> void:
 		_:
 			# TITAN_CRUISER
 			_base_rock_mat = _mat_enemy_hull
-			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(3.2, 2.4, 2.6))
+			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.85, 2.15, 2.45))
+			_add_mesh_part(_visual_root, _enemy_prow_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, 3.55), Vector3(2.5, 1.9, 1.45), Vector3(90.0, 45.0, 0.0))
 			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.5, 2.2, 2.2))
+			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.06, 0.85), Vector3(2.45, 0.80, 0.28))
 			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.26, 0.52, 0.96), Vector3.ZERO, Vector3.ONE * 2.85, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 4.2)
 

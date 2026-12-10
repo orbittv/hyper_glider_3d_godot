@@ -26,9 +26,9 @@ void fragment() {
 	float soft_core = exp(-r2 * 10.5) * smoothstep(1.0, 0.25, r);
 	float soft_halo = pow(max(0.0, 1.0 - r), 2.5) * 0.46;
 
-	// Плавное проявление звёзд из тёмной бездны космоса и мягкое угасание возле камеры
+	// Плавное проявление звёзд из тёмной бездны космоса и мягкое угасание за 3 м до объектива камеры (z_cam ~ 9.6)
 	float far_fade = smoothstep(-185.0, -95.0, v_world_z);
-	float near_fade = 1.0 - smoothstep(6.0, 16.0, v_world_z);
+	float near_fade = 1.0 - smoothstep(-6.0, 6.5, v_world_z);
 
 	float intensity = (soft_core * 1.55 + soft_halo) * far_fade * near_fade;
 	ALBEDO = mix(COLOR.rgb, vec3(1.0), soft_core * 0.72) * 1.35;
