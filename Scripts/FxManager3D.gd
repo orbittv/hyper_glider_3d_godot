@@ -22,6 +22,7 @@ var _free_nodes: Array[MeshInstance3D] = []
 static var _sphere_mesh: SphereMesh
 static var _ring_mesh: TorusMesh
 static var _arc_cyl_mesh: CylinderMesh
+static var _shared_fx_mat: ShaderMaterial
 static var _shard_materials: Array[StandardMaterial3D] = []
 
 
@@ -29,7 +30,13 @@ static func clear_static_caches() -> void:
 	_sphere_mesh = null
 	_ring_mesh = null
 	_arc_cyl_mesh = null
+	_shared_fx_mat = null
 	_shard_materials.clear()
+
+
+static func get_shared_fx_material() -> ShaderMaterial:
+	_ensure_meshes()
+	return _shared_fx_mat
 
 
 func _exit_tree() -> void:
@@ -57,6 +64,9 @@ static func _ensure_meshes() -> void:
 	_arc_cyl_mesh.bottom_radius = 0.08
 	_arc_cyl_mesh.height = 1.0
 	_arc_cyl_mesh.radial_segments = 6
+
+	_shared_fx_mat = ShaderMaterial.new()
+	_shared_fx_mat.shader = load("res://Shaders/FxUnshaded3D.gdshader") as Shader
 
 	_shard_materials.clear()
 	var shard_tints: Array[Color] = [
@@ -88,7 +98,7 @@ static func _pick_shard_material(col: Color) -> StandardMaterial3D:
 	return _shard_materials[0] # Квантовый циан
 
 
-func _acquire_fx_node(mesh_res: Mesh, custom_shared_mat: StandardMaterial3D = null) -> Dictionary:
+func _acquire_fx_node(mesh_res: Mesh, custom_shared_mat: Material = null, softness: float = 0.0, init_col: Color = Color.WHITE) -> MeshInstance3D:
 	_trim_excess_effects()
 	var node: MeshInstance3D = null
 	while not _free_nodes.is_empty():
@@ -97,17 +107,9 @@ func _acquire_fx_node(mesh_res: Mesh, custom_shared_mat: StandardMaterial3D = nu
 			node = candidate
 			break
 
-	var pooled_mat: StandardMaterial3D = null
 	if node == null:
 		node = MeshInstance3D.new()
-		pooled_mat = StandardMaterial3D.new()
-		pooled_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		pooled_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		pooled_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		node.set_meta("pooled_mat", pooled_mat)
 		add_child(node)
-	else:
-		pooled_mat = node.get_meta("pooled_mat") as StandardMaterial3D
 
 	node.mesh = mesh_res
 	node.transform = Transform3D.IDENTITY
@@ -115,8 +117,10 @@ func _acquire_fx_node(mesh_res: Mesh, custom_shared_mat: StandardMaterial3D = nu
 	if custom_shared_mat != null:
 		node.material_override = custom_shared_mat
 	else:
-		node.material_override = pooled_mat
-	return {"node": node, "mat": pooled_mat}
+		node.material_override = _shared_fx_mat
+		node.set_instance_shader_parameter("fx_color", init_col)
+		node.set_instance_shader_parameter("fresnel_softness", softness)
+	return node
 
 
 func _release_fx_node(node: Node3D) -> void:
@@ -152,8 +156,8 @@ func warm_up_pool(prealloc_count: int = 36) -> void:
 	_ensure_meshes()
 	var created: Array[MeshInstance3D] = []
 	for i: int in range(prealloc_count):
-		var pair: Dictionary = _acquire_fx_node(_sphere_mesh)
-		created.append(pair["node"] as MeshInstance3D)
+		var mi: MeshInstance3D = _acquire_fx_node(_sphere_mesh, null, 1.0, Color(0.28, 0.96, 1.0, 0.01))
+		created.append(mi)
 	for mi: MeshInstance3D in created:
 		_release_fx_node(mi)
 
@@ -161,31 +165,25 @@ func warm_up_pool(prealloc_count: int = 36) -> void:
 func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Color, is_bomb: bool = false) -> void:
 	_ensure_meshes()
 
-	# 1. Компактная яркая вспышка в центре взрыва
-	var flash_pair: Dictionary = _acquire_fx_node(_sphere_mesh)
-	var flash_inst := flash_pair["node"] as MeshInstance3D
-	var flash_mat := flash_pair["mat"] as StandardMaterial3D
-	flash_mat.albedo_color = Color(glow_col.r, glow_col.g, glow_col.b, 0.72)
+	# 1. Объёмная плазменная вспышка в центре взрыва (горячее белое ядро + мягкая корона)
+	var flash_inst: MeshInstance3D = _acquire_fx_node(_sphere_mesh, null, 1.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.82))
 	flash_inst.position = world_pos
-	var start_s: float = base_radius * 0.35
+	var start_s: float = base_radius * 0.42
 	flash_inst.scale = Vector3.ONE * start_s
 
 	_effects.append({
 		"type": FxType.SPHERE_EXPAND,
 		"node": flash_inst,
-		"mat": flash_mat,
 		"color": glow_col,
 		"age": 0.0,
-		"duration": 0.22 if is_bomb else 0.16,
+		"duration": 0.24 if is_bomb else 0.17,
 		"start_scale": start_s,
-		"end_scale": base_radius * (1.15 if is_bomb else 0.75)
+		"end_scale": base_radius * (1.28 if is_bomb else 0.86),
+		"alpha": 0.82
 	})
 
 	# 2. Тонкое ударное 3D-кольцо
-	var ring_pair: Dictionary = _acquire_fx_node(_ring_mesh)
-	var ring_inst := ring_pair["node"] as MeshInstance3D
-	var ring_mat := ring_pair["mat"] as StandardMaterial3D
-	ring_mat.albedo_color = Color(glow_col.r, glow_col.g, glow_col.b, 0.65)
+	var ring_inst: MeshInstance3D = _acquire_fx_node(_ring_mesh, null, 0.35, Color(glow_col.r, glow_col.g, glow_col.b, 0.68))
 	ring_inst.position = world_pos
 	ring_inst.rotation_degrees = Vector3(randf_range(65.0, 115.0), randf_range(-25.0, 25.0), 0.0)
 	ring_inst.scale = Vector3.ONE * (base_radius * 0.4)
@@ -193,20 +191,19 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 	_effects.append({
 		"type": FxType.SPHERE_EXPAND,
 		"node": ring_inst,
-		"mat": ring_mat,
 		"color": glow_col,
 		"age": 0.0,
 		"duration": 0.32 if is_bomb else 0.22,
 		"start_scale": base_radius * 0.4,
-		"end_scale": base_radius * (2.1 if is_bomb else 1.35)
+		"end_scale": base_radius * (2.1 if is_bomb else 1.35),
+		"alpha": 0.68
 	})
 
 	# 3. Разлетающиеся в 3D каменные осколки метеорита (используют общий кэшированный материал!)
 	var shared_shard_mat: StandardMaterial3D = _pick_shard_material(glow_col)
 	var shard_count: int = 8 if is_bomb else 5
 	for i: int in range(shard_count):
-		var shard_pair: Dictionary = _acquire_fx_node(SpaceEntity3D.get_shared_rock_mesh(i), shared_shard_mat)
-		var shard := shard_pair["node"] as MeshInstance3D
+		var shard: MeshInstance3D = _acquire_fx_node(SpaceEntity3D.get_shared_rock_mesh(i), shared_shard_mat)
 		shard.position = world_pos
 		var shard_s: float = clampf(base_radius * randf_range(0.18, 0.34), 0.16, 0.68)
 		shard.scale = Vector3.ONE * shard_s
@@ -231,22 +228,19 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 
 func spawn_hit_spark(world_pos: Vector3, col: Color) -> void:
 	_ensure_meshes()
-	var pair: Dictionary = _acquire_fx_node(_sphere_mesh)
-	var spark := pair["node"] as MeshInstance3D
-	var mat := pair["mat"] as StandardMaterial3D
-	mat.albedo_color = col
+	var spark: MeshInstance3D = _acquire_fx_node(_sphere_mesh, null, 1.0, Color(col.r, col.g, col.b, 0.85))
 	spark.position = world_pos
-	spark.scale = Vector3.ONE * 0.22
+	spark.scale = Vector3.ONE * 0.24
 
 	_effects.append({
 		"type": FxType.SPHERE_EXPAND,
 		"node": spark,
-		"mat": mat,
 		"color": col,
 		"age": 0.0,
-		"duration": 0.12,
-		"start_scale": 0.20,
-		"end_scale": 0.55
+		"duration": 0.13,
+		"start_scale": 0.22,
+		"end_scale": 0.62,
+		"alpha": 0.85
 	})
 
 
@@ -277,16 +271,12 @@ func spawn_graze_arc(from_pos: Vector3, to_pos: Vector3, col: Color = Color(0.28
 	if from_pos.distance_squared_to(to_pos) < 0.04:
 		return
 
-	var pair: Dictionary = _acquire_fx_node(_arc_cyl_mesh)
-	var arc := pair["node"] as MeshInstance3D
-	var mat := pair["mat"] as StandardMaterial3D
-	mat.albedo_color = col
-	orient_cylinder_between(arc, from_pos, to_pos, 1.0, 0.2)
+	var arc: MeshInstance3D = _acquire_fx_node(_arc_cyl_mesh, null, 0.78, Color(col.r, col.g, col.b, 0.92))
+	orient_cylinder_between(arc, from_pos, to_pos, 1.15, 0.2)
 
 	_effects.append({
 		"type": FxType.ARC_FADE,
 		"node": arc,
-		"mat": mat,
 		"color": col,
 		"age": 0.0,
 		"duration": 0.20
@@ -296,10 +286,7 @@ func spawn_graze_arc(from_pos: Vector3, to_pos: Vector3, col: Color = Color(0.28
 ## 3D-кольцо реактивного плазменного следа позади сопел глайдера
 func spawn_engine_wake_ring(world_pos: Vector3, col: Color) -> void:
 	_ensure_meshes()
-	var pair: Dictionary = _acquire_fx_node(_ring_mesh)
-	var wake := pair["node"] as MeshInstance3D
-	var mat := pair["mat"] as StandardMaterial3D
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.45)
+	var wake: MeshInstance3D = _acquire_fx_node(_ring_mesh, null, 0.35, Color(col.r, col.g, col.b, 0.38))
 	wake.position = world_pos
 	wake.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	wake.scale = Vector3.ONE * 0.42
@@ -307,14 +294,13 @@ func spawn_engine_wake_ring(world_pos: Vector3, col: Color) -> void:
 	_effects.append({
 		"type": FxType.WAKE_RING,
 		"node": wake,
-		"mat": mat,
 		"color": col,
 		"age": 0.0,
-		"duration": 0.34,
+		"duration": 0.32,
 		"start_scale": 0.42,
-		"end_scale": 0.95,
+		"end_scale": 0.92,
 		"drift_z": 26.0,
-		"alpha": 0.45
+		"alpha": 0.38
 	})
 
 
@@ -328,10 +314,7 @@ func spawn_warp_shockwave(
 	drift_z: float = 0.0
 ) -> void:
 	_ensure_meshes()
-	var pair: Dictionary = _acquire_fx_node(_ring_mesh)
-	var ring := pair["node"] as MeshInstance3D
-	var mat := pair["mat"] as StandardMaterial3D
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.72)
+	var ring: MeshInstance3D = _acquire_fx_node(_ring_mesh, null, 0.38, Color(col.r, col.g, col.b, 0.68))
 	ring.position = world_pos
 	ring.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	ring.scale = Vector3.ONE * start_scale
@@ -339,14 +322,13 @@ func spawn_warp_shockwave(
 	_effects.append({
 		"type": FxType.WAKE_RING,
 		"node": ring,
-		"mat": mat,
 		"color": col,
 		"age": 0.0,
 		"duration": maxf(0.08, duration),
 		"start_scale": start_scale,
 		"end_scale": end_scale,
 		"drift_z": drift_z,
-		"alpha": 0.72
+		"alpha": 0.68
 	})
 
 
@@ -356,16 +338,12 @@ func spawn_wingtip_trail_segment(from_pos: Vector3, to_pos: Vector3, col: Color)
 	if from_pos.distance_squared_to(to_pos) < 0.0025:
 		return
 
-	var pair: Dictionary = _acquire_fx_node(_arc_cyl_mesh)
-	var seg := pair["node"] as MeshInstance3D
-	var mat := pair["mat"] as StandardMaterial3D
-	mat.albedo_color = Color(col.r, col.g, col.b, 0.55)
+	var seg: MeshInstance3D = _acquire_fx_node(_arc_cyl_mesh, null, 0.45, Color(col.r, col.g, col.b, 0.55))
 	orient_cylinder_between(seg, from_pos, to_pos, 0.26, 0.05)
 
 	_effects.append({
 		"type": FxType.WING_TRAIL,
 		"node": seg,
-		"mat": mat,
 		"color": col,
 		"age": 0.0,
 		"duration": 0.30
@@ -376,7 +354,7 @@ func update_effects(delta: float) -> void:
 	var i: int = _effects.size() - 1
 	while i >= 0:
 		var fx: Dictionary = _effects[i]
-		var node := fx.get("node") as Node3D
+		var node := fx.get("node") as MeshInstance3D
 		if not is_instance_valid(node):
 			_release_effect_at(i)
 			i -= 1
@@ -397,10 +375,9 @@ func update_effects(delta: float) -> void:
 			FxType.SPHERE_EXPAND:
 				var s: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), 1.0 - pow(1.0 - t, 2.0))
 				node.scale = Vector3.ONE * s
-				var mat := fx.get("mat") as StandardMaterial3D
-				if mat != null:
-					var c: Color = fx["color"]
-					mat.albedo_color = Color(c.r, c.g, c.b, (1.0 - t) * 0.65)
+				var c: Color = fx["color"]
+				var sp_a: float = float(fx.get("alpha", 0.72))
+				node.set_instance_shader_parameter("fx_color", Color(c.r, c.g, c.b, (1.0 - t) * sp_a))
 			FxType.DEBRIS:
 				var vel: Vector3 = fx["vel"]
 				var rot: Vector3 = fx["rot"]
@@ -409,24 +386,18 @@ func update_effects(delta: float) -> void:
 				var s_deb: float = float(fx["start_scale"]) * (1.0 - t * 0.85)
 				node.scale = Vector3.ONE * maxf(0.02, s_deb)
 			FxType.ARC_FADE:
-				var mat_a := fx.get("mat") as StandardMaterial3D
-				if mat_a != null:
-					var ca: Color = fx["color"]
-					mat_a.albedo_color = Color(ca.r, ca.g, ca.b, (1.0 - t) * 0.92)
+				var ca: Color = fx["color"]
+				node.set_instance_shader_parameter("fx_color", Color(ca.r, ca.g, ca.b, (1.0 - t) * 0.92))
 			FxType.WAKE_RING:
 				node.position.z += float(fx.get("drift_z", 26.0)) * delta
 				var sw: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), t)
 				node.scale = Vector3.ONE * sw
-				var mat_w := fx.get("mat") as StandardMaterial3D
-				if mat_w != null:
-					var cw: Color = fx["color"]
-					var base_a: float = float(fx.get("alpha", 0.45))
-					mat_w.albedo_color = Color(cw.r, cw.g, cw.b, (1.0 - t) * base_a)
+				var cw: Color = fx["color"]
+				var base_a: float = float(fx.get("alpha", 0.38))
+				node.set_instance_shader_parameter("fx_color", Color(cw.r, cw.g, cw.b, (1.0 - t) * base_a))
 			FxType.WING_TRAIL:
 				node.position.z += 24.0 * delta
-				var mat_wt := fx.get("mat") as StandardMaterial3D
-				if mat_wt != null:
-					var cwt: Color = fx["color"]
-					mat_wt.albedo_color = Color(cwt.r, cwt.g, cwt.b, (1.0 - t) * 0.55)
+				var cwt: Color = fx["color"]
+				node.set_instance_shader_parameter("fx_color", Color(cwt.r, cwt.g, cwt.b, (1.0 - t) * 0.55))
 
 		i -= 1

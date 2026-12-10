@@ -195,7 +195,8 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_boost_ring,
 		_mat_boss_core,
 		_mat_boss_carrier_hull,
-		_mat_boss_omega_hull
+		_mat_boss_omega_hull,
+		FxManager3D.get_shared_fx_material()
 	]
 	for i: int in range(mats.size()):
 		var mi := MeshInstance3D.new()

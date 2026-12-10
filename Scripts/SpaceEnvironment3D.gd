@@ -18,9 +18,8 @@ var _rim_light: DirectionalLight3D
 
 var _star_multimesh_inst: MultiMeshInstance3D
 var _star_multimesh: MultiMesh
-var _star_positions: PackedVector3Array = PackedVector3Array()
-var _star_Colors: PackedColorArray = PackedColorArray()
-var _star_scales: PackedFloat32Array = PackedFloat32Array()
+var _star_shader_mat: ShaderMaterial
+var _star_scroll_z: float = 0.0
 
 var _hyper_tunnel_mesh_inst: MeshInstance3D
 var _hyper_tunnel_mat: ShaderMaterial
@@ -39,7 +38,7 @@ var _tunnel_void_sphere_inst: MeshInstance3D
 var _planets_root: Node3D
 var _giant_planet: Node3D
 var _giant_planet_mat: ShaderMaterial
-var _giant_ring_mat: StandardMaterial3D
+var _giant_ring_mat: ShaderMaterial
 var _giant_ring_inst: MeshInstance3D
 var _moon_planet: Node3D
 var _moon_planet_mat: ShaderMaterial
@@ -93,9 +92,6 @@ func _exit_tree() -> void:
 	_tunnel_ring_nodes.clear()
 	_tunnel_ring_mats.clear()
 	_tunnel_ring_base_colors.clear()
-	_star_positions.clear()
-	_star_Colors.clear()
-	_star_scales.clear()
 
 
 func _setup_world_environment() -> void:
@@ -156,15 +152,13 @@ func _setup_3d_starfield() -> void:
 	_star_multimesh.mesh = star_mesh
 	_star_multimesh.instance_count = STAR_COUNT
 	_star_multimesh_inst.multimesh = _star_multimesh
+	_star_multimesh_inst.custom_aabb = AABB(Vector3(-56.0, -56.0, -210.0), Vector3(112.0, 112.0, 245.0))
 	add_child(_star_multimesh_inst)
 
-	_star_positions.resize(STAR_COUNT)
-	_star_Colors.resize(STAR_COUNT)
-	_star_scales.resize(STAR_COUNT)
-
+	# Матрицы всех 340 звёзд задаются 1 раз при старте; бесконечная прокрутка и варп-растяжение идут на GPU в StarStreak3D.gdshader!
 	for i: int in range(STAR_COUNT):
-		_star_positions[i] = _random_star_position(randf_range(STAR_MIN_Z, STAR_MAX_Z))
-		_star_scales[i] = randf_range(0.65, 1.75)
+		var pos: Vector3 = _random_star_position(randf_range(STAR_MIN_Z, STAR_MAX_Z))
+		var s: float = randf_range(0.65, 1.75)
 		var tint_choice: float = randf()
 		var c: Color
 		if tint_choice < 0.55:
@@ -173,8 +167,8 @@ func _setup_3d_starfield() -> void:
 			c = Color(1.0, 0.90, 0.72, randf_range(0.50, 0.92))
 		else:
 			c = Color(0.86, 0.65, 1.0, randf_range(0.50, 0.92))
-		_star_Colors[i] = c
 		_star_multimesh.set_instance_color(i, c)
+		_star_multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * s), pos))
 
 
 func _build_soft_star_mesh() -> ArrayMesh:
@@ -211,9 +205,9 @@ func _build_soft_star_mesh() -> ArrayMesh:
 	)
 
 	var mesh: ArrayMesh = st.commit()
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://Shaders/StarStreak3D.gdshader") as Shader
-	mesh.surface_set_material(0, mat)
+	_star_shader_mat = ShaderMaterial.new()
+	_star_shader_mat.shader = load("res://Shaders/StarStreak3D.gdshader") as Shader
+	mesh.surface_set_material(0, _star_shader_mat)
 	return mesh
 
 
@@ -372,25 +366,18 @@ func _setup_distant_planets() -> void:
 	giant_mesh_inst.material_override = _giant_planet_mat
 	_giant_planet.add_child(giant_mesh_inst)
 
-	# Наклонённое планетарное кольцо вокруг Газового Гиганта
-	var p_ring_mesh := TorusMesh.new()
-	p_ring_mesh.inner_radius = 12.8
-	p_ring_mesh.outer_radius = 17.6
-	p_ring_mesh.rings = 32
-	p_ring_mesh.ring_segments = 8
+	# Наклонённая система колец вокруг Газового Гиганта (QuadMesh из 2 треугольников вместо 512 у TorusMesh + концентрические пояса и тень!)
+	var p_ring_mesh := QuadMesh.new()
+	p_ring_mesh.size = Vector2(36.0, 36.0)
+	p_ring_mesh.orientation = PlaneMesh.FACE_Y
 
-	_giant_ring_mat = StandardMaterial3D.new()
-	_giant_ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_giant_ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_giant_ring_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_giant_ring_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_giant_ring_mat.albedo_color = Color(0.24, 0.78, 1.0, 0.24)
+	_giant_ring_mat = ShaderMaterial.new()
+	_giant_ring_mat.shader = load("res://Shaders/PlanetRing3D.gdshader") as Shader
 
 	_giant_ring_inst = MeshInstance3D.new()
 	_giant_ring_inst.mesh = p_ring_mesh
 	_giant_ring_inst.material_override = _giant_ring_mat
 	_giant_ring_inst.rotation_degrees = Vector3(68.0, 24.0, -18.0)
-	_giant_ring_inst.scale = Vector3(1.0, 0.08, 1.0)
 	_giant_planet.add_child(_giant_ring_inst)
 
 	# 2. Вторая далёкая экзопланета-спутник на правом фланге
@@ -441,7 +428,9 @@ func set_sector_palette(sector_idx: int) -> void:
 		_giant_planet_mat.set_shader_parameter("atmo_color", pal["core"])
 	if _giant_ring_mat != null:
 		var rc: Color = pal["core"]
-		_giant_ring_mat.albedo_color = Color(rc.r, rc.g, rc.b, 0.24)
+		var rb: Color = Color(pal["neb_b"]).lightened(0.30)
+		_giant_ring_mat.set_shader_parameter("ring_color_inner", Color(rc.r, rc.g, rc.b, 0.44))
+		_giant_ring_mat.set_shader_parameter("ring_color_outer", Color(rb.r, rb.g, rb.b, 0.26))
 	# Обновляем звёздную панораму 3D-планет и наклон колец при переходе в новый сектор
 	if _giant_planet != null and _moon_planet != null:
 		var flip_x: float = -1.0 if (_sector_index % 2 == 0) else 1.0
@@ -540,33 +529,27 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 				var base_c: Color = _tunnel_ring_base_colors[i]
 				_tunnel_ring_mats[i].albedo_color = Color(base_c.r, base_c.g, base_c.b, base_c.a * far_fade * near_fade * _tunnel_blend)
 
-	# Медленный величественный параллакс далёких 3D-планет на горизонте
+	# Медленный величественный параллакс далёких 3D-планет на горизонте (в туннеле не тратим CPU на скрытые планеты)
 	if _planets_root != null:
 		_planets_root.visible = not is_tunnel
-		if _giant_planet != null:
-			_giant_planet.position.z += forward_speed * 0.14 * delta
-			_giant_planet.rotation.y += delta * 0.06
-			if _giant_ring_inst != null:
-				_giant_ring_inst.rotate_object_local(Vector3.UP, delta * 0.10)
-			if _giant_planet.position.z > 28.0:
-				_giant_planet.position = Vector3(randf_range(-38.0, -28.0), randf_range(10.0, 18.0), -185.0)
-		if _moon_planet != null:
-			_moon_planet.position.z += forward_speed * 0.19 * delta
-			_moon_planet.rotation.y -= delta * 0.09
-			if _moon_planet.position.z > 28.0:
-				_moon_planet.position = Vector3(randf_range(28.0, 40.0), randf_range(-13.0, -6.0), -195.0)
+		if not is_tunnel:
+			if _giant_planet != null:
+				_giant_planet.position.z += forward_speed * 0.14 * delta
+				_giant_planet.rotation.y += delta * 0.06
+				if _giant_ring_inst != null:
+					_giant_ring_inst.rotate_object_local(Vector3.UP, delta * 0.10)
+				if _giant_planet.position.z > 28.0:
+					_giant_planet.position = Vector3(randf_range(-38.0, -28.0), randf_range(10.0, 18.0), -185.0)
+			if _moon_planet != null:
+				_moon_planet.position.z += forward_speed * 0.19 * delta
+				_moon_planet.rotation.y -= delta * 0.09
+				if _moon_planet.position.z > 28.0:
+					_moon_planet.position = Vector3(randf_range(28.0, 40.0), randf_range(-13.0, -6.0), -195.0)
 
-	# Обновляем 3D-поток мелькающих звёзд (в Гипер-туннеле умеренное растяжение без ослепляющих полос)
+	# 100% GPU-прокрутка всех 340 3D-звёзд через 2 uniform-параметра без CPU-цикла и без перезаливки MultiMesh!
 	var star_speed: float = forward_speed * (1.65 if is_tunnel else (1.55 if is_hyper else 1.15))
 	var streak_len: float = lerpf(1.2, 3.8 if is_tunnel else 6.0, _hyper_blend) + clampf((forward_speed - 38.0) * 0.05, 0.0, 2.5)
-
-	for i: int in range(STAR_COUNT):
-		var pos: Vector3 = _star_positions[i]
-		pos.z += star_speed * delta
-		if pos.z > STAR_MAX_Z:
-			pos = _random_star_position(STAR_MIN_Z - randf_range(0.0, 20.0))
-		_star_positions[i] = pos
-
-		var s: float = _star_scales[i]
-		var star_basis := Basis.from_scale(Vector3(s, s, s * streak_len))
-		_star_multimesh.set_instance_transform(i, Transform3D(star_basis, pos))
+	_star_scroll_z = fmod(_star_scroll_z + star_speed * delta, 201.0 * 64.0)
+	if _star_shader_mat != null:
+		_star_shader_mat.set_shader_parameter("scroll_z", _star_scroll_z)
+		_star_shader_mat.set_shader_parameter("streak_len", streak_len)
