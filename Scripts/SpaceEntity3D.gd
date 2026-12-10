@@ -87,6 +87,7 @@ static var _mat_hit_flash: ShaderMaterial
 static var _mat_plasma_green_core: StandardMaterial3D
 static var _mat_plasma_gold_core: StandardMaterial3D
 static var _mat_black_hole_void: StandardMaterial3D
+static var _mat_black_hole_singularity: ShaderMaterial
 static var _mat_black_hole_disk: ShaderMaterial
 static var _mat_enemy_hull: ShaderMaterial
 static var _mat_enemy_neon: StandardMaterial3D
@@ -158,6 +159,7 @@ static func clear_static_caches() -> void:
 	_mat_plasma_green_core = null
 	_mat_plasma_gold_core = null
 	_mat_black_hole_void = null
+	_mat_black_hole_singularity = null
 	_mat_black_hole_disk = null
 	_mat_enemy_hull = null
 	_mat_enemy_neon = null
@@ -201,6 +203,7 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_rock_crystal,
 		_mat_rock_bomb_green,
 		_mat_rock_bomb_gold,
+		_mat_black_hole_singularity,
 		_mat_black_hole_disk,
 		_mat_quantum_crystal,
 		_mat_quantum_crystal_halo,
@@ -218,7 +221,7 @@ static func build_shader_warmup_cluster() -> Node3D:
 	]
 	for i: int in range(mats.size()):
 		var mi := MeshInstance3D.new()
-		mi.mesh = _bh_disk_mesh if mats[i] == _mat_black_hole_disk else _rock_meshes_low[0]
+		mi.mesh = _bh_disk_mesh if (mats[i] == _mat_black_hole_disk or mats[i] == _mat_black_hole_singularity) else _rock_meshes_low[0]
 		mi.material_override = mats[i]
 		mi.scale = Vector3.ONE * 0.05
 		mi.position = Vector3(float(i - 5) * 0.15, 0.0, 0.0)
@@ -320,9 +323,21 @@ static func _ensure_shared_assets() -> void:
 	_mat_black_hole_void.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_black_hole_void.albedo_color = Color(0.0, 0.0, 0.0, 1.0)
 
+	_mat_black_hole_singularity = ShaderMaterial.new()
+	var sing_shader := load("res://Shaders/TunnelSingularity3D.gdshader") as Shader
+	_mat_black_hole_singularity.shader = sing_shader
+	_mat_black_hole_singularity.render_priority = -4
+	_mat_black_hole_singularity.set_shader_parameter("intensity", 1.0)
+	_mat_black_hole_singularity.set_shader_parameter("quad_half_size", 8.8)
+	_mat_black_hole_singularity.set_shader_parameter("billboard_mode", true)
+	_mat_black_hole_singularity.set_shader_parameter("spin_speed", 2.35)
+	_mat_black_hole_singularity.set_shader_parameter("equatorial_disk", 1.05)
+
 	_mat_black_hole_disk = ShaderMaterial.new()
 	var bh_shader := load("res://Shaders/BlackHoleDisk3D.gdshader") as Shader
 	_mat_black_hole_disk.shader = bh_shader
+	_mat_black_hole_disk.render_priority = -5
+	_mat_black_hole_disk.set_shader_parameter("opacity", 0.72)
 
 	_orb_sphere_mesh = SphereMesh.new()
 	_orb_sphere_mesh.radius = 0.52
@@ -336,14 +351,16 @@ static func _ensure_shared_assets() -> void:
 	_orb_ring_mesh.rings = 18
 	_orb_ring_mesh.ring_segments = 8
 
+	# Внутренняя сфера-заслонка в Z-буфере (сдвинута чуть назад z = -2.3, поэтому НЕ пересекает плоскость воронки,
+	# но гарантированно блокирует свет далёких звёзд позади Чёрной дыры!)
 	_bh_void_mesh = SphereMesh.new()
-	_bh_void_mesh.radius = 2.65
-	_bh_void_mesh.height = 5.30
-	_bh_void_mesh.radial_segments = 24
-	_bh_void_mesh.rings = 14
+	_bh_void_mesh.radius = 2.05
+	_bh_void_mesh.height = 4.10
+	_bh_void_mesh.radial_segments = 18
+	_bh_void_mesh.rings = 10
 
 	_bh_disk_mesh = QuadMesh.new()
-	_bh_disk_mesh.size = Vector2(15.5, 15.5)
+	_bh_disk_mesh.size = Vector2(17.6, 17.6)
 
 	_enemy_body_mesh = BoxMesh.new()
 	_enemy_body_mesh.size = Vector3(1.1, 0.45, 2.2)
@@ -1002,10 +1019,10 @@ func _build_sniper_visual() -> void:
 
 
 func _build_black_hole_visual() -> void:
-	# 1. Чёрная сфера Горизонта Событий, 2. Наклонённый Аккреционный Диск, 3. Фотонное кольцо
-	_add_mesh_part(_visual_root, _bh_void_mesh, _mat_black_hole_void)
-	_add_mesh_part(_visual_root, _bh_disk_mesh, _mat_black_hole_disk, Vector3.ZERO, Vector3.ONE, Vector3(72.0, 14.0, 0.0))
-	_ring_inst = _add_mesh_part(_visual_root, _bh_disk_mesh, _mat_black_hole_disk, Vector3.ZERO, Vector3.ONE * 0.84)
+	# 1. Сфера-заслонка позади плоскости вихря (z = -2.35) блокирует свет фоновых звёзд сквозь бездну без единого шва!
+	# 2. Единая глубинная воронка сингулярности с гравитационным линзированием, экваториальным диском и затуханием света за горизонтом!
+	_add_mesh_part(_visual_root, _bh_void_mesh, _mat_black_hole_void, Vector3(0.0, 0.0, -2.35))
+	_ring_inst = _add_mesh_part(_visual_root, _bh_disk_mesh, _mat_black_hole_singularity)
 
 
 func _build_interceptor_visual() -> void:

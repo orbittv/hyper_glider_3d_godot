@@ -9,6 +9,8 @@ uniform vec4 rim_color_a : source_color = vec4(0.24, 0.94, 1.0, 1.0);
 uniform vec4 rim_color_b : source_color = vec4(0.62, 0.18, 0.98, 1.0);
 uniform float spin_speed : hint_range(0.5, 8.0) = 2.1;
 uniform float quad_half_size = 38.0;
+uniform bool billboard_mode = false;
+uniform float equatorial_disk : hint_range(0.0, 1.5) = 0.85;
 
 #include "res://Shaders/Noise3DLib.gdshaderinc"
 
@@ -16,6 +18,14 @@ varying vec2 v_center_uv;
 varying float v_screen_radius;
 
 void vertex() {
+	if (billboard_mode) {
+		MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
+			vec4(normalize(INV_VIEW_MATRIX[0].xyz), 0.0),
+			vec4(normalize(INV_VIEW_MATRIX[1].xyz), 0.0),
+			vec4(normalize(INV_VIEW_MATRIX[2].xyz), 0.0),
+			MODEL_MATRIX[3]
+		);
+	}
 	vec4 center_clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0);
 	v_center_uv = (center_clip.xy / max(center_clip.w, 0.0001)) * 0.5 + 0.5;
 	vec4 edge_clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(quad_half_size, 0.0, 0.0, 1.0);
@@ -24,23 +34,23 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 p = UV * 2.0 - 1.0;
-	float r = length(p);
+	highp vec2 p = UV * 2.0 - 1.0;
+	highp float r = length(p);
 	if (r >= 0.995 || intensity <= 0.005) {
 		discard;
 	}
 
-	float angle = atan(p.y, p.x);
-	float t = TIME * spin_speed;
-	vec2 dir2 = p / max(r, 0.0001);
+	highp float angle = atan(p.y, p.x);
+	highp float t = TIME * spin_speed;
+	highp vec2 dir2 = p / max(r, 0.0001);
 
 	// 1. Живое гравитационное искажение самого края диска (никакой ровной "вырезанной" окружности!)
 	float n1 = noise3(vec3(dir2 * 2.3 + vec2(0.0, t * 0.10), r * 3.4 - t * 0.42));
 	float n2 = noise3(vec3(dir2 * 5.2 - vec2(t * 0.16, 0.0), r * 6.4 - t * 0.82));
-	float swirl_ang = angle + log(max(r, 0.055)) * 2.9 - t * 0.70;
+	highp float swirl_ang = angle + log(max(r, 0.055)) * 2.9 - t * 0.70;
 	float n_swirl = noise3(vec3(cos(swirl_ang) * 2.2, sin(swirl_ang) * 2.2, r * 4.4 - t * 0.60));
 
-	float r_warp = r
+	float r_warp = float(r)
 		+ (n1 - 0.5) * 0.068
 		+ (n_swirl - 0.5) * 0.038
 		+ (n2 - 0.5) * 0.018;
@@ -80,14 +90,20 @@ void fragment() {
 	);
 	vec3 space_bg = mix(lensed_bg, raw_bg, fg_guard);
 
-	// 3. Глубокая, выразительная темнота Горизонта Событий внутри диска (как при входе в Чёрную дыру!)
-	float abyss_core = 1.0 - smoothstep(0.24, 0.345, r_warp);
-	float gravity_shadow = (1.0 - smoothstep(0.28, 0.60, r_warp)) * 0.76;
+	// 3. Глубокая воронка Горизонта Событий: мягкая гравитационная тень снаружи + затухание втягиваемого света внутри кромки
+	float abyss_core = 1.0 - smoothstep(0.22, 0.355, r_warp);
+	float gravity_shadow = (1.0 - smoothstep(0.28, 0.68, r_warp)) * 0.84;
 	float darkness = clamp(abyss_core + gravity_shadow * (1.0 - abyss_core), 0.0, 1.0);
 
-	// Внутри центра — чистый глубокий мрак космоса с едва ощутимым дыханием по самому краю бездны
-	float inner_whirl = smoothstep(0.14, 0.31, r) * (1.0 - smoothstep(0.28, 0.345, r_warp)) * n_swirl * 0.032;
-	vec3 abyss_col = vec3(0.0005, 0.001, 0.003) + rim_color_b.rgb * inner_whirl;
+	// Потоки материи и света, стекающие за кромку горизонта событий и плавно гаснущие в бездонной черноте центра (r -> 0.19)
+	float drain_spiral_a = 0.5 + 0.5 * sin(angle * 5.0 - log(max(r, 0.06)) * 13.5 - t * 2.55 + n1 * 2.4);
+	float drain_spiral_b = 0.5 + 0.5 * cos(angle * 8.0 - log(max(r, 0.06)) * 18.0 - t * 3.20);
+	float drain_band = smoothstep(0.188, 0.335, r_warp) * (1.0 - smoothstep(0.325, 0.385, r_warp));
+	float drain_filaments = (pow(drain_spiral_a, 2.2) * 0.65 + pow(drain_spiral_b, 3.0) * 0.35) * (0.45 + 0.55 * n_swirl);
+	// По мере падения в воронку голубой свет краснеет/темнеет в глубокий индиго-фиолет и полностью исчезает
+	float depth_t = smoothstep(0.19, 0.345, r_warp);
+	vec3 drain_col = mix(rim_color_b.rgb * 0.38, mix(rim_color_b.rgb, rim_color_a.rgb, 0.48), depth_t);
+	vec3 abyss_col = vec3(0.0004, 0.0008, 0.0025) + drain_col * drain_band * (0.16 + 0.42 * drain_filaments) * depth_t;
 
 	vec3 col = mix(space_bg, abyss_col, darkness);
 
@@ -118,12 +134,33 @@ void fragment() {
 
 	float outer_halo = exp(-pow((r - 0.45) * 4.2, 2.0)) * 0.20 * outside_core;
 
-	col += ring_col * (accretion_swirl * 0.62 + einstein_arc * 0.48 + warp_wave * 0.32);
+	// Наклонённый 3D-экваториальный аккреционный диск (единый с воронкой — ноль углов квада и ноль резких швов!)
+	float eq_glow = 0.0;
+	vec3 eq_col = ring_col;
+	if (equatorial_disk > 0.01) {
+		vec2 p_rot = vec2(p.x * 0.982 - p.y * 0.191, p.x * 0.191 + p.y * 0.982);
+		vec2 p_disk = vec2(p_rot.x, p_rot.y * 3.15);
+		float r_disk = length(p_disk);
+		float ang_disk = atan(p_disk.y, p_disk.x);
+		float d_swirl_a = 0.5 + 0.5 * sin(ang_disk * 4.0 - log(max(r_disk, 0.07)) * 10.5 - t * 2.15 + n1 * 2.2);
+		float d_swirl_b = 0.5 + 0.5 * cos(ang_disk * 7.0 - r_disk * 16.0 - t * 1.75);
+		float d_bands = 0.42 + 0.58 * (d_swirl_a * 0.65 + d_swirl_b * 0.35);
+		float d_doppler = 0.58 + 0.46 * cos(ang_disk + 0.35);
+		float d_mask = smoothstep(0.28, 0.38, r_disk) * (1.0 - smoothstep(0.54, 0.94, r_disk)) * (1.0 - smoothstep(0.74, 0.96, r));
+		// Задняя половина диска полностью поглощается горизонтом событий, передняя мягко огибает нижний край воронки, не перекрывая бездну
+		float front_brim = mix(outside_core, smoothstep(0.25, 0.35, r_warp), smoothstep(0.0, -0.09, p_rot.y));
+		eq_glow = d_mask * d_bands * d_doppler * front_brim * equatorial_disk;
+		eq_col = mix(rim_color_a.rgb, rim_color_b.rgb, clamp((r_disk - 0.30) / 0.55, 0.0, 1.0));
+		eq_col = mix(eq_col, vec3(0.92, 0.98, 1.0), 0.28 * d_doppler);
+	}
+
+	col += ring_col * (accretion_swirl * 0.64 + einstein_arc * 0.48 + warp_wave * 0.32);
+	col += eq_col * eq_glow * 0.95;
 	col += mix(rim_color_a.rgb, vec3(0.92, 0.98, 1.0), 0.55) * photon_ring * 1.02;
 	col += rim_color_b.rgb * outer_halo;
 
 	// Полностью бесшовное слияние с окружающим пространством к краям квада (r -> 0.97)
-	float effect_coverage = max(darkness, clamp(lens_zone * 0.96 + photon_ring + einstein_arc + accretion_swirl + outer_halo, 0.0, 1.0));
+	float effect_coverage = max(darkness, clamp(lens_zone * 0.96 + photon_ring + einstein_arc + accretion_swirl + eq_glow + outer_halo, 0.0, 1.0));
 	float final_alpha = clamp(effect_coverage * outer_fade * intensity, 0.0, 1.0);
 
 	ALBEDO = col;
