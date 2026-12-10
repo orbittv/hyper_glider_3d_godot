@@ -28,42 +28,38 @@ var target_entity: Node3D = null
 
 var _visual_root: Node3D
 var _core_mesh: MeshInstance3D
-var _outer_halo: MeshInstance3D
 var _trail_mesh: MeshInstance3D
 
-# Кэш общих мешей и материалов для высокой производительности без аллокаций на каждый выстрел
+# Кэш общих мешей и материалов (1 меш сферы вместо 2 на каждый плазменный снаряд + единый PSO PlasmaOrb3D!)
 static var _sphere_core_mesh: SphereMesh
-static var _sphere_halo_mesh: SphereMesh
 static var _bullet_mesh: BoxMesh
 static var _missile_body_mesh: CylinderMesh
 static var _trail_cyl_mesh: CylinderMesh
 
-static var _mat_plasma_base_core: StandardMaterial3D
-static var _mat_plasma_base_halo: StandardMaterial3D
-static var _mat_plasma_heavy_core: StandardMaterial3D
-static var _mat_plasma_heavy_halo: StandardMaterial3D
+static var _mat_plasma_orb: ShaderMaterial
+static var _mat_plasma_trail_base: ShaderMaterial
+static var _mat_plasma_trail_heavy: ShaderMaterial
 static var _mat_vulcan: StandardMaterial3D
 static var _mat_missile_body: StandardMaterial3D
-static var _mat_missile_flame: StandardMaterial3D
-static var _mat_enemy_core: StandardMaterial3D
-static var _mat_enemy_halo: StandardMaterial3D
+static var _mat_missile_flame: ShaderMaterial
 
 
 static func clear_static_caches() -> void:
 	_sphere_core_mesh = null
-	_sphere_halo_mesh = null
 	_bullet_mesh = null
 	_missile_body_mesh = null
 	_trail_cyl_mesh = null
-	_mat_plasma_base_core = null
-	_mat_plasma_base_halo = null
-	_mat_plasma_heavy_core = null
-	_mat_plasma_heavy_halo = null
+	_mat_plasma_orb = null
+	_mat_plasma_trail_base = null
+	_mat_plasma_trail_heavy = null
 	_mat_vulcan = null
 	_mat_missile_body = null
 	_mat_missile_flame = null
-	_mat_enemy_core = null
-	_mat_enemy_halo = null
+
+
+static func get_shared_plasma_material() -> ShaderMaterial:
+	_ensure_shared_resources()
+	return _mat_plasma_orb
 
 
 static func warm_up_resources() -> void:
@@ -75,16 +71,10 @@ static func _ensure_shared_resources() -> void:
 		return
 
 	_sphere_core_mesh = SphereMesh.new()
-	_sphere_core_mesh.radius = 0.24
-	_sphere_core_mesh.height = 0.48
+	_sphere_core_mesh.radius = 0.48
+	_sphere_core_mesh.height = 0.96
 	_sphere_core_mesh.radial_segments = 12
 	_sphere_core_mesh.rings = 6
-
-	_sphere_halo_mesh = SphereMesh.new()
-	_sphere_halo_mesh.radius = 0.46
-	_sphere_halo_mesh.height = 0.92
-	_sphere_halo_mesh.radial_segments = 12
-	_sphere_halo_mesh.rings = 6
 
 	_bullet_mesh = BoxMesh.new()
 	_bullet_mesh.size = Vector3(0.14, 0.14, 1.55)
@@ -96,32 +86,30 @@ static func _ensure_shared_resources() -> void:
 	_missile_body_mesh.radial_segments = 10
 
 	_trail_cyl_mesh = CylinderMesh.new()
-	_trail_cyl_mesh.top_radius = 0.18
+	_trail_cyl_mesh.top_radius = 0.20
 	_trail_cyl_mesh.bottom_radius = 0.01
-	_trail_cyl_mesh.height = 2.2
+	_trail_cyl_mesh.height = 2.25
 	_trail_cyl_mesh.radial_segments = 8
 	_trail_cyl_mesh.cap_top = false
 	_trail_cyl_mesh.cap_bottom = false
 
-	_mat_plasma_base_core = StandardMaterial3D.new()
-	_mat_plasma_base_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_plasma_base_core.albedo_color = Color(0.86, 0.99, 1.0, 1.0)
+	_mat_plasma_orb = ShaderMaterial.new()
+	_mat_plasma_orb.shader = load("res://Shaders/PlasmaOrb3D.gdshader") as Shader
 
-	_mat_plasma_base_halo = StandardMaterial3D.new()
-	_mat_plasma_base_halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_plasma_base_halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_plasma_base_halo.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_plasma_base_halo.albedo_color = Color(0.12, 0.88, 1.0, 0.72)
+	var jet_shader := load("res://Shaders/PlasmaJet3D.gdshader") as Shader
+	_mat_plasma_trail_base = ShaderMaterial.new()
+	_mat_plasma_trail_base.shader = jet_shader
+	_mat_plasma_trail_base.set_shader_parameter("core_color", Color(0.88, 0.99, 1.0, 1.0))
+	_mat_plasma_trail_base.set_shader_parameter("flame_color", Color(0.14, 0.88, 1.0, 1.0))
+	_mat_plasma_trail_base.set_shader_parameter("tail_color", Color(0.32, 0.42, 1.0, 1.0))
+	_mat_plasma_trail_base.set_shader_parameter("thrust_power", 0.95)
 
-	_mat_plasma_heavy_core = StandardMaterial3D.new()
-	_mat_plasma_heavy_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_plasma_heavy_core.albedo_color = Color(0.95, 1.0, 0.78, 1.0)
-
-	_mat_plasma_heavy_halo = StandardMaterial3D.new()
-	_mat_plasma_heavy_halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_plasma_heavy_halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_plasma_heavy_halo.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_plasma_heavy_halo.albedo_color = Color(0.18, 1.0, 0.56, 0.82)
+	_mat_plasma_trail_heavy = ShaderMaterial.new()
+	_mat_plasma_trail_heavy.shader = jet_shader
+	_mat_plasma_trail_heavy.set_shader_parameter("core_color", Color(0.96, 1.0, 0.82, 1.0))
+	_mat_plasma_trail_heavy.set_shader_parameter("flame_color", Color(0.22, 1.0, 0.56, 1.0))
+	_mat_plasma_trail_heavy.set_shader_parameter("tail_color", Color(1.0, 0.78, 0.20, 1.0))
+	_mat_plasma_trail_heavy.set_shader_parameter("thrust_power", 1.15)
 
 	_mat_vulcan = StandardMaterial3D.new()
 	_mat_vulcan.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -137,21 +125,12 @@ static func _ensure_shared_resources() -> void:
 	_mat_missile_body.emission = Color(1.0, 0.34, 0.22)
 	_mat_missile_body.emission_energy_multiplier = 1.4
 
-	_mat_missile_flame = StandardMaterial3D.new()
-	_mat_missile_flame.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_missile_flame.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_missile_flame.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_missile_flame.albedo_color = Color(1.0, 0.52, 0.16, 0.85)
-
-	_mat_enemy_core = StandardMaterial3D.new()
-	_mat_enemy_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_enemy_core.albedo_color = Color(1.0, 0.90, 0.92, 1.0)
-
-	_mat_enemy_halo = StandardMaterial3D.new()
-	_mat_enemy_halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_enemy_halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_enemy_halo.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_enemy_halo.albedo_color = Color(1.0, 0.20, 0.42, 0.85)
+	_mat_missile_flame = ShaderMaterial.new()
+	_mat_missile_flame.shader = jet_shader
+	_mat_missile_flame.set_shader_parameter("core_color", Color(1.0, 0.96, 0.82, 1.0))
+	_mat_missile_flame.set_shader_parameter("flame_color", Color(1.0, 0.55, 0.16, 1.0))
+	_mat_missile_flame.set_shader_parameter("tail_color", Color(1.0, 0.18, 0.32, 1.0))
+	_mat_missile_flame.set_shader_parameter("thrust_power", 1.15)
 
 
 func _ensure_visual_nodes() -> void:
@@ -162,9 +141,6 @@ func _ensure_visual_nodes() -> void:
 
 	_core_mesh = MeshInstance3D.new()
 	_visual_root.add_child(_core_mesh)
-
-	_outer_halo = MeshInstance3D.new()
-	_visual_root.add_child(_outer_halo)
 
 	_trail_mesh = MeshInstance3D.new()
 	_visual_root.add_child(_trail_mesh)
@@ -246,24 +222,20 @@ func setup_projectile(
 
 
 func _configure_plasma_visual(is_heavy: bool) -> void:
-	var scale_mult: float = 1.48 if is_heavy else 1.0
+	var scale_mult: float = 1.42 if is_heavy else 0.96
 	_core_mesh.visible = true
 	_core_mesh.mesh = _sphere_core_mesh
-	_core_mesh.material_override = _mat_plasma_heavy_core if is_heavy else _mat_plasma_base_core
+	_core_mesh.material_override = _mat_plasma_orb
+	var p_col: Color = Color(0.22, 1.0, 0.56, 0.98) if is_heavy else Color(0.14, 0.90, 1.0, 0.95)
+	_core_mesh.set_instance_shader_parameter("plasma_color", p_col)
+	_core_mesh.set_instance_shader_parameter("core_sharpness", 4.4 if is_heavy else 5.2)
 	_core_mesh.rotation = Vector3.ZERO
 	_core_mesh.position = Vector3.ZERO
-	_core_mesh.scale = Vector3(scale_mult, scale_mult, scale_mult * 1.6)
-
-	_outer_halo.visible = true
-	_outer_halo.mesh = _sphere_halo_mesh
-	_outer_halo.material_override = _mat_plasma_heavy_halo if is_heavy else _mat_plasma_base_halo
-	_outer_halo.rotation = Vector3.ZERO
-	_outer_halo.position = Vector3.ZERO
-	_outer_halo.scale = Vector3(scale_mult, scale_mult, scale_mult * 2.1)
+	_core_mesh.scale = Vector3(scale_mult, scale_mult, scale_mult * 1.95)
 
 	_trail_mesh.visible = true
 	_trail_mesh.mesh = _trail_cyl_mesh
-	_trail_mesh.material_override = _mat_plasma_heavy_halo if is_heavy else _mat_plasma_base_halo
+	_trail_mesh.material_override = _mat_plasma_trail_heavy if is_heavy else _mat_plasma_trail_base
 	_trail_mesh.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_trail_mesh.position = Vector3(0.0, 0.0, 1.15 * scale_mult)
 	_trail_mesh.scale = Vector3(scale_mult, scale_mult, scale_mult)
@@ -277,7 +249,6 @@ func _configure_vulcan_visual() -> void:
 	_core_mesh.position = Vector3.ZERO
 	_core_mesh.scale = Vector3.ONE
 
-	_outer_halo.visible = false
 	_trail_mesh.visible = false
 
 
@@ -288,8 +259,6 @@ func _configure_missile_visual() -> void:
 	_core_mesh.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_core_mesh.position = Vector3.ZERO
 	_core_mesh.scale = Vector3.ONE
-
-	_outer_halo.visible = false
 
 	_trail_mesh.visible = true
 	_trail_mesh.mesh = _trail_cyl_mesh
@@ -302,17 +271,12 @@ func _configure_missile_visual() -> void:
 func _configure_enemy_bolt_visual() -> void:
 	_core_mesh.visible = true
 	_core_mesh.mesh = _sphere_core_mesh
-	_core_mesh.material_override = _mat_enemy_core
+	_core_mesh.material_override = _mat_plasma_orb
+	_core_mesh.set_instance_shader_parameter("plasma_color", Color(1.0, 0.22, 0.46, 0.98))
+	_core_mesh.set_instance_shader_parameter("core_sharpness", 4.6)
 	_core_mesh.rotation = Vector3.ZERO
 	_core_mesh.position = Vector3.ZERO
-	_core_mesh.scale = Vector3(1.25, 1.25, 1.45)
-
-	_outer_halo.visible = true
-	_outer_halo.mesh = _sphere_halo_mesh
-	_outer_halo.material_override = _mat_enemy_halo
-	_outer_halo.rotation = Vector3.ZERO
-	_outer_halo.position = Vector3.ZERO
-	_outer_halo.scale = Vector3(1.35, 1.35, 1.65)
+	_core_mesh.scale = Vector3(1.22, 1.22, 1.42)
 
 	_trail_mesh.visible = false
 
@@ -340,11 +304,4 @@ func update_projectile(delta: float) -> bool:
 				_visual_root.look_at(global_position + forward_dir, Vector3.UP)
 
 	position += velocity * delta
-
-	if _outer_halo != null and _outer_halo.visible:
-		var pulse: float = 1.0 + 0.18 * sin(age * 28.0)
-		var base_s: float = 1.48 if kind == Kind.PLASMA_HEAVY else (1.35 if kind == Kind.ENEMY_PLASMA_BOLT else 1.0)
-		var z_mult: float = 1.22 if kind == Kind.ENEMY_PLASMA_BOLT else 2.1
-		_outer_halo.scale = Vector3(base_s * pulse, base_s * pulse, base_s * z_mult * pulse)
-
 	return true

@@ -67,8 +67,7 @@ var _drone_right: Node3D
 var _drones_enabled: bool = false
 
 var _laser_beam_mesh: MeshInstance3D
-var _laser_beam_mat: StandardMaterial3D
-var _laser_core_mesh: MeshInstance3D
+var _laser_beam_mat: ShaderMaterial
 
 var _time_accum: float = 0.0
 var _shield_flash: float = 0.0
@@ -552,12 +551,12 @@ func _build_holo_reticle() -> void:
 	_reticle_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_reticle_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_reticle_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_reticle_mat.albedo_color = Color(0.22, 0.96, 1.0, 0.42)
+	_reticle_mat.albedo_color = Color(0.22, 0.96, 1.0, 0.18)
 
 	var ring_near_mesh := TorusMesh.new()
-	ring_near_mesh.inner_radius = 0.72
-	ring_near_mesh.outer_radius = 0.80
-	ring_near_mesh.rings = 20
+	ring_near_mesh.inner_radius = 0.68
+	ring_near_mesh.outer_radius = 0.74
+	ring_near_mesh.rings = 18
 	ring_near_mesh.ring_segments = 8
 
 	_reticle_near = MeshInstance3D.new()
@@ -565,12 +564,13 @@ func _build_holo_reticle() -> void:
 	_reticle_near.material_override = _reticle_mat
 	_reticle_near.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	_reticle_near.position = Vector3(0.0, 0.0, -14.0)
+	_reticle_near.visible = false
 	_hull_root.add_child(_reticle_near)
 
 	var ring_far_mesh := TorusMesh.new()
-	ring_far_mesh.inner_radius = 1.15
-	ring_far_mesh.outer_radius = 1.25
-	ring_far_mesh.rings = 24
+	ring_far_mesh.inner_radius = 1.06
+	ring_far_mesh.outer_radius = 1.14
+	ring_far_mesh.rings = 22
 	ring_far_mesh.ring_segments = 8
 
 	_reticle_far = MeshInstance3D.new()
@@ -582,38 +582,23 @@ func _build_holo_reticle() -> void:
 
 
 func _build_quantum_laser_beam() -> void:
-	_laser_beam_mat = StandardMaterial3D.new()
-	_laser_beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_laser_beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_laser_beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_laser_beam_mat.albedo_color = Color(0.22, 0.96, 1.0, 0.78)
+	# Объёмный плазменный луч в 1 цилиндр вместо 2 (горячая белая ось + мягкий ореол и бегущая волна энергии!)
+	_laser_beam_mat = ShaderMaterial.new()
+	_laser_beam_mat.shader = load("res://Shaders/LaserBeam3D.gdshader") as Shader
 
 	var outer_cyl := CylinderMesh.new()
-	outer_cyl.top_radius = 0.24
-	outer_cyl.bottom_radius = 0.24
+	outer_cyl.top_radius = 0.30
+	outer_cyl.bottom_radius = 0.30
 	outer_cyl.height = 1.0
 	outer_cyl.radial_segments = 10
+	outer_cyl.cap_top = false
+	outer_cyl.cap_bottom = false
 
 	_laser_beam_mesh = MeshInstance3D.new()
 	_laser_beam_mesh.mesh = outer_cyl
 	_laser_beam_mesh.material_override = _laser_beam_mat
 	_laser_beam_mesh.visible = false
 	add_child(_laser_beam_mesh)
-
-	var core_mat := StandardMaterial3D.new()
-	core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	core_mat.albedo_color = Color(0.95, 1.0, 1.0, 1.0)
-
-	var inner_cyl := CylinderMesh.new()
-	inner_cyl.top_radius = 0.09
-	inner_cyl.bottom_radius = 0.09
-	inner_cyl.height = 1.0
-	inner_cyl.radial_segments = 8
-
-	_laser_core_mesh = MeshInstance3D.new()
-	_laser_core_mesh.mesh = inner_cyl
-	_laser_core_mesh.material_override = core_mat
-	_laser_beam_mesh.add_child(_laser_core_mesh)
 
 
 func reset_glider() -> void:
@@ -906,19 +891,19 @@ func update_target_lock(has_target: bool, target_world_pos: Vector3, delta: floa
 		var clamped_x: float = clampf(local_t.x * 0.45, -3.5, 3.5)
 		var clamped_y: float = clampf(local_t.y * 0.45, -2.5, 2.5)
 		_reticle_far.position = _reticle_far.position.lerp(Vector3(clamped_x, clamped_y, -26.0), lerp_t)
-		var pulse_s: float = 1.0 + 0.12 * sin(_time_accum * 14.0)
+		var pulse_s: float = 1.0 + 0.10 * sin(_time_accum * 14.0)
 		_reticle_far.scale = Vector3.ONE * pulse_s
 		if _reticle_near != null:
+			_reticle_near.visible = true
 			_reticle_near.position = _reticle_near.position.lerp(Vector3(clamped_x * 0.38, clamped_y * 0.38, -14.0), lerp_t)
-			_reticle_near.scale = Vector3.ONE * (0.90 + 0.08 * sin(_time_accum * 14.0 + 1.4))
-		_reticle_mat.albedo_color = Color(0.28, 1.0, 0.58, 0.62)
+			_reticle_near.scale = Vector3.ONE * (0.88 + 0.07 * sin(_time_accum * 14.0 + 1.4))
+		_reticle_mat.albedo_color = Color(0.28, 1.0, 0.62, 0.44)
 	else:
 		_reticle_far.position = _reticle_far.position.lerp(Vector3(0.0, 0.0, -28.0), lerp_t)
 		_reticle_far.scale = Vector3.ONE
 		if _reticle_near != null:
-			_reticle_near.position = _reticle_near.position.lerp(Vector3(0.0, 0.0, -14.0), lerp_t)
-			_reticle_near.scale = Vector3.ONE
-		_reticle_mat.albedo_color = Color(0.22, 0.96, 1.0, 0.38)
+			_reticle_near.visible = false
+		_reticle_mat.albedo_color = Color(0.22, 0.96, 1.0, 0.16)
 
 
 func show_quantum_laser(target_world_pos: Vector3, is_overdrive: bool = false) -> void:
@@ -931,7 +916,8 @@ func show_quantum_laser(target_world_pos: Vector3, is_overdrive: bool = false) -
 
 	_laser_beam_mesh.visible = true
 	if _laser_beam_mat != null:
-		_laser_beam_mat.albedo_color = Color(1.0, 0.42, 0.95, 0.86) if is_overdrive else Color(0.22, 0.96, 1.0, 0.78)
+		var b_col: Color = Color(1.0, 0.36, 0.94, 0.96) if is_overdrive else Color(0.18, 0.94, 1.0, 0.94)
+		_laser_beam_mat.set_shader_parameter("beam_color", b_col)
 
 
 func hide_quantum_laser() -> void:

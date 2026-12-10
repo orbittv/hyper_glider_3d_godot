@@ -99,9 +99,10 @@ static var _mat_quantum_crystal: StandardMaterial3D
 static var _mat_quantum_crystal_halo: StandardMaterial3D
 static var _mat_gold_crystal: StandardMaterial3D
 static var _mat_sniper_hull: StandardMaterial3D
-static var _mat_sniper_sight: StandardMaterial3D
+static var _mat_sniper_sight: ShaderMaterial
 static var _mat_boost_ring: StandardMaterial3D
 static var _orb_materials: Dictionary = {}
+static var _orb_colors_map: Dictionary = {}
 
 static var _orb_sphere_mesh: SphereMesh
 static var _orb_ring_mesh: TorusMesh
@@ -134,6 +135,7 @@ func _exit_tree() -> void:
 static func clear_static_caches() -> void:
 	_rock_meshes.clear()
 	_orb_materials.clear()
+	_orb_colors_map.clear()
 	_mat_rock_brown = null
 	_mat_rock_slate = null
 	_mat_rock_crystal = null
@@ -196,7 +198,8 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_boss_core,
 		_mat_boss_carrier_hull,
 		_mat_boss_omega_hull,
-		FxManager3D.get_shared_fx_material()
+		FxManager3D.get_shared_fx_material(),
+		WeaponProjectile3D.get_shared_plasma_material()
 	]
 	for i: int in range(mats.size()):
 		var mi := MeshInstance3D.new()
@@ -405,11 +408,11 @@ static func _ensure_shared_assets() -> void:
 	_mat_sniper_hull.metallic = 0.86
 	_mat_sniper_hull.roughness = 0.20
 
-	_mat_sniper_sight = StandardMaterial3D.new()
-	_mat_sniper_sight.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_sniper_sight.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_sniper_sight.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_sniper_sight.albedo_color = Color(1.0, 0.16, 0.45, 0.62)
+	_mat_sniper_sight = ShaderMaterial.new()
+	_mat_sniper_sight.shader = load("res://Shaders/LaserBeam3D.gdshader") as Shader
+	_mat_sniper_sight.set_shader_parameter("beam_color", Color(1.0, 0.16, 0.48, 0.84))
+	_mat_sniper_sight.set_shader_parameter("core_power", 4.2)
+	_mat_sniper_sight.set_shader_parameter("pulse_speed", 16.0)
 
 	_mat_boost_ring = StandardMaterial3D.new()
 	_mat_boost_ring.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -424,12 +427,14 @@ static func _ensure_shared_assets() -> void:
 	_boost_torus_mesh.ring_segments = 10
 
 	_sniper_sight_mesh = CylinderMesh.new()
-	_sniper_sight_mesh.top_radius = 0.045
-	_sniper_sight_mesh.bottom_radius = 0.045
+	_sniper_sight_mesh.top_radius = 0.08
+	_sniper_sight_mesh.bottom_radius = 0.08
 	_sniper_sight_mesh.height = 1.0
-	_sniper_sight_mesh.radial_segments = 6
+	_sniper_sight_mesh.radial_segments = 8
+	_sniper_sight_mesh.cap_top = false
+	_sniper_sight_mesh.cap_bottom = false
 
-	var orb_colors: Dictionary = {
+	_orb_colors_map = {
 		Kind.ORB_ENERGY: Color(0.20, 0.92, 1.0, 0.95),
 		Kind.ORB_HYPER_CORE: Color(0.95, 0.25, 1.0, 0.98),
 		Kind.ORB_SHIELD: Color(0.20, 1.0, 0.65, 0.98),
@@ -440,12 +445,13 @@ static func _ensure_shared_assets() -> void:
 		Kind.ORB_QUANTUM_CRYSTAL: Color(0.36, 0.96, 1.0, 0.98)
 	}
 	_orb_materials.clear()
-	for k: Kind in orb_colors.keys():
+	for k: Kind in _orb_colors_map.keys():
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.albedo_color = orb_colors[k]
+		var oc: Color = _orb_colors_map[k]
+		m.albedo_color = Color(oc.r, oc.g, oc.b, 0.68)
 		_orb_materials[k] = m
 
 
@@ -754,15 +760,23 @@ func _add_mesh_part(
 	return mi
 
 
+func _add_volumetric_plasma_sphere(parent: Node3D, col: Color, pos: Vector3, scale_v: Vector3, sharpness: float = 4.2) -> MeshInstance3D:
+	var mi: MeshInstance3D = _add_mesh_part(parent, _orb_sphere_mesh, WeaponProjectile3D.get_shared_plasma_material(), pos, scale_v)
+	mi.set_instance_shader_parameter("plasma_color", col)
+	mi.set_instance_shader_parameter("core_sharpness", sharpness)
+	return mi
+
+
 func _build_orb_visual() -> void:
+	var orb_col: Color = _orb_colors_map.get(kind, Color(0.20, 0.92, 1.0, 0.95))
 	var mat_orb: StandardMaterial3D = _orb_materials.get(kind, _orb_materials.get(Kind.ORB_ENERGY)) as StandardMaterial3D
-	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, mat_orb, Vector3.ZERO, Vector3.ONE * 1.15)
-	_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, mat_orb, Vector3.ZERO, Vector3.ONE * 1.25, Vector3(68.0, 0.0, 0.0))
+	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, orb_col, Vector3.ZERO, Vector3.ONE * 1.22, 4.2)
+	_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, mat_orb, Vector3.ZERO, Vector3.ONE * 1.22, Vector3(68.0, 0.0, 0.0))
 
 
 func _build_quantum_crystal_visual() -> void:
 	_plasma_core_inst = _add_mesh_part(_visual_root, _crystal_octa_mesh, _mat_quantum_crystal, Vector3.ZERO, Vector3.ONE * 0.95)
-	_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_quantum_crystal_halo, Vector3.ZERO, Vector3.ONE * 1.05)
+	_add_volumetric_plasma_sphere(_visual_root, Color(0.45, 0.55, 1.0, 0.62), Vector3.ZERO, Vector3.ONE * 1.18, 2.8)
 
 
 func set_crystal_tier(val: int) -> void:
@@ -787,8 +801,8 @@ func _build_sniper_visual() -> void:
 	for side: float in [-1.0, 1.0]:
 		_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 0.95, 0.0, -0.1), Vector3(0.62, 1.0, 1.15), Vector3(0.0, side * 28.0, -side * 18.0))
 	_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 1.45, Vector3(90.0, 0.0, 0.0))
-	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3(0.0, 0.08, 0.55), Vector3.ONE * 0.95)
-	_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_phantom_neon, Vector3(0.0, 0.0, -1.05), Vector3(0.55, 0.48, 1.25))
+	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.92, 0.28, 1.0, 0.95), Vector3(0.0, 0.08, 0.55), Vector3.ONE * 1.05, 4.4)
+	_add_volumetric_plasma_sphere(_visual_root, Color(0.84, 0.28, 1.0, 0.88), Vector3(0.0, 0.0, -1.05), Vector3(0.58, 0.50, 1.25), 3.8)
 
 	# Луч лазерного целеуказателя Снайпера (ориентируется в мировых координатах на глайдера)
 	_sniper_sight_inst = _add_mesh_part(self, _sniper_sight_mesh, _mat_sniper_sight)
@@ -807,9 +821,9 @@ func _build_interceptor_visual() -> void:
 	_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull)
 	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3(0.0, 0.0, -0.2))
 	_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_neon, Vector3(0.0, 0.05, 0.32), Vector3(0.96, 0.45, 0.22))
-	_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3(0.0, 0.14, 0.25), Vector3.ONE * 0.85)
+	_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.50, 0.94), Vector3(0.0, 0.14, 0.25), Vector3.ONE * 0.92, 4.4)
 	for side_th: float in [-0.42, 0.42]:
-		_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_enemy_neon, Vector3(side_th, 0.0, -0.82), Vector3(0.45, 0.38, 1.05))
+		_add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.24, 0.48, 0.86), Vector3(side_th, 0.0, -0.82), Vector3(0.48, 0.40, 1.05), 3.8)
 
 
 func _build_boss_3d_visual() -> void:
@@ -825,7 +839,7 @@ func _build_boss_3d_visual() -> void:
 				var blade_rot := Vector3(0.0, side * 32.0, -side * 16.0)
 				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_sniper_hull, Vector3(side * 2.55, 0.0, -0.35), Vector3(1.65, 1.9, 2.35), blade_rot)
 				_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_phantom_neon, Vector3(side * 2.65, 0.12, 0.55), Vector3(1.55, 0.65, 0.35), blade_rot)
-			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_phantom_core, Vector3(0.0, 0.15, 0.85), Vector3.ONE * 2.4)
+			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.86, 0.28, 1.0, 0.96), Vector3(0.0, 0.15, 0.85), Vector3.ONE * 2.45, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_phantom_neon, Vector3.ZERO, Vector3.ONE * 3.85)
 
 			# До 3 лазерных целеуказателей Босса-Снайпера (2 в обычной фазе, 3 в Ярости)
@@ -839,8 +853,8 @@ func _build_boss_3d_visual() -> void:
 			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3.ZERO, Vector3(4.2, 2.2, 2.8))
 			for side: float in [-1.0, 1.0]:
 				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_carrier_hull, Vector3(side * 3.5, -0.15, 0.2), Vector3(1.55, 1.85, 2.4))
-				_add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_carrier_core, Vector3(side * 3.5, -0.15, 1.65), Vector3(1.2, 0.9, 0.9))
-			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_carrier_core, Vector3.ZERO, Vector3.ONE * 2.75)
+				_add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.94), Vector3(side * 3.5, -0.15, 1.65), Vector3(1.25, 0.95, 0.95), 3.8)
+			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.96), Vector3.ZERO, Vector3.ONE * 2.8, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_carrier_neon, Vector3.ZERO, Vector3.ONE * 4.6)
 
 			# 3 вращающихся орбитальных 3D энерго-щита вокруг Авианосца
@@ -858,7 +872,7 @@ func _build_boss_3d_visual() -> void:
 			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_boss_omega_hull, Vector3.ZERO, Vector3(2.85, 2.5, 2.4))
 			for side: float in [-1.0, 1.0]:
 				_add_mesh_part(_visual_root, _enemy_body_mesh, _mat_boss_omega_neon, Vector3(side * 3.85, 0.45, 0.85), Vector3(0.72, 0.72, 1.8))
-			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_omega_core, Vector3.ZERO, Vector3.ONE * 3.1)
+			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.66, 0.16, 0.96), Vector3.ZERO, Vector3.ONE * 3.15, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_omega_neon, Vector3.ZERO, Vector3.ONE * 4.65)
 			var ring_b: MeshInstance3D = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 3.9, Vector3(65.0, 35.0, 0.0))
 			_boss_aux_nodes.append(ring_b)
@@ -868,19 +882,19 @@ func _build_boss_3d_visual() -> void:
 			_base_rock_mat = _mat_enemy_hull
 			_rock_mesh_inst = _add_mesh_part(_visual_root, _enemy_body_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(3.2, 2.4, 2.6))
 			_add_mesh_part(_visual_root, _enemy_wing_mesh, _mat_enemy_hull, Vector3.ZERO, Vector3(2.5, 2.2, 2.2))
-			_plasma_core_inst = _add_mesh_part(_visual_root, _orb_sphere_mesh, _mat_boss_core, Vector3.ZERO, Vector3.ONE * 2.8)
+			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.26, 0.52, 0.96), Vector3.ZERO, Vector3.ONE * 2.85, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3.ZERO, Vector3.ONE * 4.2)
 
 	# Реактивные плазменные ядра кормовых двигателей 3D-Босса (-Z)
-	var boss_thruster_mat: StandardMaterial3D = _mat_enemy_neon
+	var boss_thruster_col: Color = Color(1.0, 0.26, 0.52, 0.90)
 	if boss_archetype == BossArchetype.PHANTOM_SNIPER:
-		boss_thruster_mat = _mat_boss_phantom_neon
+		boss_thruster_col = Color(0.84, 0.28, 1.0, 0.90)
 	elif boss_archetype == BossArchetype.SWARM_CARRIER:
-		boss_thruster_mat = _mat_boss_carrier_neon
+		boss_thruster_col = Color(0.24, 1.0, 0.68, 0.90)
 	elif boss_archetype == BossArchetype.OMEGA_DREADNOUGHT:
-		boss_thruster_mat = _mat_boss_omega_neon
+		boss_thruster_col = Color(1.0, 0.72, 0.20, 0.90)
 	for side_bt: float in [-1.65, 1.65]:
-		_add_mesh_part(_visual_root, _orb_sphere_mesh, boss_thruster_mat, Vector3(side_bt, 0.0, -1.95), Vector3(1.05, 0.88, 2.25))
+		_add_volumetric_plasma_sphere(_visual_root, boss_thruster_col, Vector3(side_bt, 0.0, -1.95), Vector3(1.10, 0.92, 2.25), 3.6)
 
 
 func is_meteor() -> bool:
