@@ -91,10 +91,10 @@ func update_spawning(
 			else:
 				_spawn_interceptor_squadron(entities_root, wave_num, forward_speed)
 
-	# 3. Энергетические сферы и капсулы вооружения (щедро помогают в полёте и в бою с Боссом!)
+	# 3. Энергетические сферы и капсулы вооружения (щедро держат боевой ритм и арсенал в тонусе!)
 	_orb_timer -= delta
 	if _orb_timer <= 0.0:
-		_orb_timer = randf_range(1.55, 2.45)
+		_orb_timer = randf_range(1.25, 1.95)
 		_spawn_random_pickup(entities_root, forward_speed)
 
 	# 4. Портал 3D Чёрной дыры (не спавнится во время боя с Боссом — Чёрная дыра открывается как награда за победу!)
@@ -125,8 +125,8 @@ func _spawn_random_meteor(
 	# На высоких волнах (9..32+) вместо спама камней плавно растёт доля элитных Снайперов, Перехватчиков и Золотых бомб
 	var elite_ratio: float = clampf(float(maxi(0, wave_num - 8)) / 24.0, 0.0, 1.0)
 	var gold_cut: float = 0.22 + elite_ratio * 0.04
-	var crystal_cut: float = gold_cut + 0.12
-	var enemy_cut: float = crystal_cut + (0.08 if wave_num == 1 else 0.13) + elite_ratio * 0.10
+	var crystal_cut: float = gold_cut + 0.13
+	var enemy_cut: float = crystal_cut + (0.14 if wave_num == 1 else 0.20) + elite_ratio * 0.10
 	var sniper_share: float = 0.30 + elite_ratio * 0.22
 
 	if roll < 0.14:
@@ -346,17 +346,17 @@ func _update_slalom_spawns(
 
 func _spawn_random_pickup(entities_root: Node3D, forward_speed: float) -> void:
 	var pos := Vector3(
-		randf_range(-6.2, 6.2),
-		randf_range(-3.6, 4.6),
+		randf_range(-5.2, 5.2),
+		randf_range(-3.0, 3.6),
 		SPAWN_Z
 	)
 	var roll: float = randf()
 	var kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.ORB_ENERGY
-	if roll < 0.42:
+	if roll < 0.28:
 		kind = SpaceEntity3D.Kind.ORB_ENERGY
-	elif roll < 0.58:
+	elif roll < 0.42:
 		kind = SpaceEntity3D.Kind.ORB_HYPER_CORE
-	elif roll < 0.68:
+	elif roll < 0.52:
 		kind = SpaceEntity3D.Kind.ORB_SHIELD
 	else:
 		kind = _pick_weapon_or_hyper_kind()

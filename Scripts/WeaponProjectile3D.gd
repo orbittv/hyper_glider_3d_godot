@@ -186,30 +186,30 @@ func setup_projectile(
 	match kind:
 		Kind.PLASMA_BASE:
 			is_enemy = false
-			damage = 22.0 + dmg_bonus
-			hit_radius = 1.25
+			damage = 28.0 + dmg_bonus
+			hit_radius = 1.40
 			splash_radius = 0.0
 			lifetime = 2.1
 			_configure_plasma_visual(false)
 		Kind.PLASMA_HEAVY:
 			is_enemy = false
-			damage = 46.0 + dmg_bonus * 1.4
-			hit_radius = 1.85
-			splash_radius = 5.4
+			damage = 54.0 + dmg_bonus * 1.45
+			hit_radius = 1.95
+			splash_radius = 5.6
 			lifetime = 2.3
 			_configure_plasma_visual(true)
 		Kind.VULCAN_BULLET:
 			is_enemy = false
-			damage = 15.0 + dmg_bonus * 0.5
-			hit_radius = 1.05
+			damage = 18.5 + dmg_bonus * 0.55
+			hit_radius = 1.18
 			splash_radius = 0.0
 			lifetime = 1.8
 			_configure_vulcan_visual()
 		Kind.HOMING_MISSILE:
 			is_enemy = false
-			damage = 78.0 + dmg_bonus * 1.8
-			hit_radius = 2.1
-			splash_radius = 6.8
+			damage = 84.0 + dmg_bonus * 1.9
+			hit_radius = 2.15
+			splash_radius = 7.0
 			lifetime = 3.2
 			_configure_missile_visual()
 		Kind.ENEMY_PLASMA_BOLT:

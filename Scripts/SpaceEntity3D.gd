@@ -43,6 +43,7 @@ var velocity: Vector3 = Vector3(0.0, 0.0, 42.0)
 var rot_speed: Vector3 = Vector3(1.0, 1.4, 0.7)
 var grazed: bool = false
 var is_destroyed: bool = false
+var destroy_handled: bool = false
 var age: float = 0.0
 var boss_title: String = ""
 var boss_archetype: BossArchetype = BossArchetype.TITAN_CRUISER
@@ -217,6 +218,7 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_boss_omega_hull,
 		_mat_hit_flash,
 		FxManager3D.get_shared_fx_material(),
+		FxManager3D.get_shared_smoke_material(),
 		WeaponProjectile3D.get_shared_plasma_material()
 	]
 	for i: int in range(mats.size()):
