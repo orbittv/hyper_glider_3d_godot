@@ -40,8 +40,110 @@ var _giant_planet: Node3D
 var _giant_planet_mat: ShaderMaterial
 var _giant_ring_mat: ShaderMaterial
 var _giant_ring_inst: MeshInstance3D
+var _giant_preset_idx: int = -1
 var _moon_planet: Node3D
 var _moon_planet_mat: ShaderMaterial
+var _moon_preset_idx: int = -1
+
+# 8 уникальных декоративных 3D-планет (газовые гиганты, лавовый мир, океаническая Земля, ледяная Европа, Марс, Луна)
+const PLANET_PRESETS: Array[Dictionary] = [
+	{
+		"type": 0, # Золотой Сатурн с кольцами
+		"col_a": Color(0.84, 0.70, 0.44),
+		"col_b": Color(0.50, 0.31, 0.16),
+		"accent": Color(0.98, 0.90, 0.72),
+		"atmo": Color(1.0, 0.80, 0.42),
+		"ring_in": Color(0.96, 0.84, 0.58, 0.48),
+		"ring_out": Color(0.68, 0.48, 0.28, 0.26),
+		"has_rings": true,
+		"emissive": 0.0,
+		"scale": 1.06
+	},
+	{
+		"type": 2, # Океаническая экзопланета с континентами и облаками
+		"col_a": Color(0.06, 0.34, 0.72),
+		"col_b": Color(0.18, 0.56, 0.30),
+		"accent": Color(0.92, 0.96, 1.0),
+		"atmo": Color(0.26, 0.82, 1.0),
+		"ring_in": Color(0.36, 0.86, 1.0, 0.24),
+		"ring_out": Color(0.22, 0.58, 0.92, 0.14),
+		"has_rings": false,
+		"emissive": 0.0,
+		"scale": 0.95
+	},
+	{
+		"type": 1, # Вулканический лавовый мир (реки лавы пылают в тени!)
+		"col_a": Color(0.14, 0.11, 0.13),
+		"col_b": Color(0.28, 0.15, 0.12),
+		"accent": Color(1.0, 0.38, 0.08),
+		"atmo": Color(1.0, 0.42, 0.14),
+		"ring_in": Color(1.0, 0.48, 0.16, 0.36),
+		"ring_out": Color(0.65, 0.18, 0.10, 0.20),
+		"has_rings": false,
+		"emissive": 1.35,
+		"scale": 0.92
+	},
+	{
+		"type": 3, # Ледяной мир Европа с бирюзовыми разломами и хрустальными кольцами
+		"col_a": Color(0.74, 0.90, 0.98),
+		"col_b": Color(0.10, 0.44, 0.68),
+		"accent": Color(0.94, 0.99, 1.0),
+		"atmo": Color(0.42, 0.92, 1.0),
+		"ring_in": Color(0.58, 0.95, 1.0, 0.44),
+		"ring_out": Color(0.28, 0.62, 0.96, 0.24),
+		"has_rings": true,
+		"emissive": 0.0,
+		"scale": 0.96
+	},
+	{
+		"type": 4, # Пустынный Марс с каньонами и янтарной дымкой
+		"col_a": Color(0.78, 0.38, 0.20),
+		"col_b": Color(0.42, 0.18, 0.11),
+		"accent": Color(0.94, 0.66, 0.42),
+		"atmo": Color(1.0, 0.56, 0.28),
+		"ring_in": Color(0.92, 0.56, 0.32, 0.34),
+		"ring_out": Color(0.56, 0.26, 0.16, 0.18),
+		"has_rings": false,
+		"emissive": 0.0,
+		"scale": 0.90
+	},
+	{
+		"type": 0, # Изумрудный газовый колосс с бирюзовыми кольцами
+		"col_a": Color(0.10, 0.56, 0.52),
+		"col_b": Color(0.06, 0.28, 0.44),
+		"accent": Color(0.48, 0.98, 0.84),
+		"atmo": Color(0.24, 1.0, 0.78),
+		"ring_in": Color(0.32, 0.98, 0.80, 0.44),
+		"ring_out": Color(0.14, 0.54, 0.78, 0.24),
+		"has_rings": true,
+		"emissive": 0.0,
+		"scale": 1.08
+	},
+	{
+		"type": 0, # Лазурный ледяной гигант (Нептун) с сапфировыми штормами
+		"col_a": Color(0.12, 0.38, 0.84),
+		"col_b": Color(0.06, 0.18, 0.48),
+		"accent": Color(0.58, 0.88, 1.0),
+		"atmo": Color(0.34, 0.76, 1.0),
+		"ring_in": Color(0.46, 0.82, 1.0, 0.40),
+		"ring_out": Color(0.28, 0.42, 0.92, 0.22),
+		"has_rings": true,
+		"emissive": 0.0,
+		"scale": 1.02
+	},
+	{
+		"type": 4, # Серебристая кратерная Луна с холодным голубым свечением
+		"col_a": Color(0.64, 0.68, 0.74),
+		"col_b": Color(0.30, 0.34, 0.42),
+		"accent": Color(0.86, 0.90, 0.96),
+		"atmo": Color(0.54, 0.74, 0.98),
+		"ring_in": Color(0.72, 0.82, 0.94, 0.30),
+		"ring_out": Color(0.44, 0.54, 0.72, 0.16),
+		"has_rings": false,
+		"emissive": 0.0,
+		"scale": 0.86
+	}
+]
 
 var _current_brightness: float = 0.85
 var _tunnel_blend: float = 0.0
@@ -422,15 +524,11 @@ func set_sector_palette(sector_idx: int) -> void:
 		_sky_mat.set_shader_parameter("core_color", pal["core"])
 	if _rim_light != null:
 		_rim_light.light_color = pal["core"]
-	if _giant_planet_mat != null:
-		_giant_planet_mat.set_shader_parameter("band_color_a", Color(pal["neb_a"]).lightened(0.18))
-		_giant_planet_mat.set_shader_parameter("band_color_b", Color(pal["neb_b"]).lightened(0.12))
-		_giant_planet_mat.set_shader_parameter("atmo_color", pal["core"])
-	if _giant_ring_mat != null:
-		var rc: Color = pal["core"]
-		var rb: Color = Color(pal["neb_b"]).lightened(0.30)
-		_giant_ring_mat.set_shader_parameter("ring_color_inner", Color(rc.r, rc.g, rc.b, 0.44))
-		_giant_ring_mat.set_shader_parameter("ring_color_outer", Color(rb.r, rb.g, rb.b, 0.26))
+	# Подбираем две контрастные, непохожие друг на друга планеты под каждый сектор (с последующей ротацией на каждом пролёте!)
+	var g_idx: int = posmod(_sector_index * 2, PLANET_PRESETS.size())
+	var m_idx: int = posmod(_sector_index * 2 + 1, PLANET_PRESETS.size())
+	_apply_planet_preset(true, g_idx)
+	_apply_planet_preset(false, m_idx)
 	# Обновляем звёздную панораму 3D-планет и наклон колец при переходе в новый сектор
 	if _giant_planet != null and _moon_planet != null:
 		var flip_x: float = -1.0 if (_sector_index % 2 == 0) else 1.0
@@ -438,10 +536,6 @@ func set_sector_palette(sector_idx: int) -> void:
 		_moon_planet.position = Vector3(-flip_x * 36.0, -9.5 if _sector_index < 2 else 13.0, -168.0)
 		if _giant_ring_inst != null:
 			_giant_ring_inst.rotation_degrees = Vector3(68.0, 24.0 * flip_x, -18.0 * flip_x)
-	if _moon_planet_mat != null:
-		_moon_planet_mat.set_shader_parameter("band_color_a", Color(pal["neb_b"]).lightened(0.20))
-		_moon_planet_mat.set_shader_parameter("band_color_b", Color(pal["neb_a"]).darkened(0.15))
-		_moon_planet_mat.set_shader_parameter("atmo_color", Color(pal["core"]).lightened(0.15))
 	if _hyper_tunnel_mat != null:
 		_hyper_tunnel_mat.set_shader_parameter("primary_color", Color(pal["core"]).darkened(0.18))
 		_hyper_tunnel_mat.set_shader_parameter("secondary_color", Color(pal["neb_b"]).lightened(0.22))
@@ -451,6 +545,43 @@ func set_sector_palette(sector_idx: int) -> void:
 	if _tunnel_accretion_mat != null:
 		_tunnel_accretion_mat.set_shader_parameter("inner_color", Color(pal["core"]))
 		_tunnel_accretion_mat.set_shader_parameter("outer_color", Color(pal["neb_b"]).lightened(0.38))
+
+
+func _pick_next_planet_preset(exclude_a: int, exclude_b: int) -> int:
+	var total: int = PLANET_PRESETS.size()
+	var cand: int = randi() % total
+	for _try: int in range(total):
+		if cand != exclude_a and cand != exclude_b:
+			return cand
+		cand = (cand + 1) % total
+	return cand
+
+
+func _apply_planet_preset(is_giant: bool, preset_idx: int) -> void:
+	var idx: int = posmod(preset_idx, PLANET_PRESETS.size())
+	var pr: Dictionary = PLANET_PRESETS[idx]
+	var mat: ShaderMaterial = _giant_planet_mat if is_giant else _moon_planet_mat
+	var node: Node3D = _giant_planet if is_giant else _moon_planet
+	if mat != null:
+		mat.set_shader_parameter("planet_type", int(pr["type"]))
+		mat.set_shader_parameter("band_color_a", Color(pr["col_a"]))
+		mat.set_shader_parameter("band_color_b", Color(pr["col_b"]))
+		mat.set_shader_parameter("accent_color", Color(pr["accent"]))
+		mat.set_shader_parameter("atmo_color", Color(pr["atmo"]))
+		mat.set_shader_parameter("emissive_strength", float(pr["emissive"]))
+		mat.set_shader_parameter("seed_offset", float(idx) * 3.7 + (0.0 if is_giant else 11.3))
+	if node != null:
+		var sc: float = float(pr["scale"]) * randf_range(0.92, 1.12)
+		node.scale = Vector3.ONE * sc
+	if is_giant:
+		_giant_preset_idx = idx
+		if _giant_ring_inst != null:
+			_giant_ring_inst.visible = bool(pr["has_rings"])
+		if _giant_ring_mat != null:
+			_giant_ring_mat.set_shader_parameter("ring_color_inner", Color(pr["ring_in"]))
+			_giant_ring_mat.set_shader_parameter("ring_color_outer", Color(pr["ring_out"]))
+	else:
+		_moon_preset_idx = idx
 
 
 func set_tunnel_warmup(active: bool) -> void:
@@ -539,12 +670,20 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 				if _giant_ring_inst != null:
 					_giant_ring_inst.rotate_object_local(Vector3.UP, delta * 0.10)
 				if _giant_planet.position.z > 28.0:
-					_giant_planet.position = Vector3(randf_range(-38.0, -28.0), randf_range(10.0, 18.0), -185.0)
+					var next_g: int = _pick_next_planet_preset(_giant_preset_idx, _moon_preset_idx)
+					_apply_planet_preset(true, next_g)
+					var side_g: float = -1.0 if randi() % 2 == 0 else 1.0
+					_giant_planet.position = Vector3(side_g * randf_range(29.0, 39.0), randf_range(-14.0, 17.5), -188.0)
+					if _giant_ring_inst != null:
+						_giant_ring_inst.rotation_degrees = Vector3(randf_range(60.0, 76.0), side_g * randf_range(16.0, 32.0), -side_g * randf_range(12.0, 26.0))
 			if _moon_planet != null:
 				_moon_planet.position.z += forward_speed * 0.19 * delta
 				_moon_planet.rotation.y -= delta * 0.09
 				if _moon_planet.position.z > 28.0:
-					_moon_planet.position = Vector3(randf_range(28.0, 40.0), randf_range(-13.0, -6.0), -195.0)
+					var next_m: int = _pick_next_planet_preset(_moon_preset_idx, _giant_preset_idx)
+					_apply_planet_preset(false, next_m)
+					var opp_side: float = -signf(_giant_planet.position.x) if (_giant_planet != null and absf(_giant_planet.position.x) > 1.0) else 1.0
+					_moon_planet.position = Vector3(opp_side * randf_range(28.0, 40.0), randf_range(-13.5, 14.5), -196.0)
 
 	# 100% GPU-прокрутка всех 340 3D-звёзд через 2 uniform-параметра без CPU-цикла и без перезаливки MultiMesh!
 	var star_speed: float = forward_speed * (1.65 if is_tunnel else (1.55 if is_hyper else 1.15))

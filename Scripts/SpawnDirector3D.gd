@@ -13,7 +13,7 @@ const TUNNEL_SPAWN_Z: float = -135.0
 var _meteor_timer: float = 0.75
 var _orb_timer: float = 1.5
 var _pattern_timer: float = 7.4
-var _black_hole_timer: float = 22.0
+var _black_hole_timer: float = 46.0
 var _tunnel_ribbon_timer: float = 0.22
 var _tunnel_angle: float = 0.0
 var _tunnel_ring_step: int = 0
@@ -26,13 +26,17 @@ func reset_director() -> void:
 	_meteor_timer = 0.68
 	_orb_timer = 1.35
 	_pattern_timer = 7.2
-	_black_hole_timer = 21.0
+	_black_hole_timer = 46.0
 	_tunnel_ribbon_timer = 0.15
 	_tunnel_angle = 0.0
 	_tunnel_ring_step = 0
 	_slalom_gate_timer = 0.55
 	_slalom_phase = 0.0
 	_slalom_step = 0
+
+
+func reset_black_hole_timer(min_sec: float = 52.0, max_sec: float = 70.0) -> void:
+	_black_hole_timer = randf_range(min_sec, max_sec)
 
 
 func update_spawning(
@@ -97,11 +101,11 @@ func update_spawning(
 		_orb_timer = randf_range(1.25, 1.95)
 		_spawn_random_pickup(entities_root, forward_speed)
 
-	# 4. Портал 3D Чёрной дыры (не спавнится во время боя с Боссом — Чёрная дыра открывается как награда за победу!)
+	# 4. Портал 3D Чёрной дыры (редкое зрелищное событие, не спавнится во время боя с Боссом!)
 	if not has_active_black_hole and not has_active_boss:
 		_black_hole_timer -= delta
 		if _black_hole_timer <= 0.0:
-			_black_hole_timer = randf_range(24.0, 32.0)
+			_black_hole_timer = randf_range(54.0, 72.0)
 			_spawn_black_hole_portal(entities_root, forward_speed)
 
 
@@ -340,7 +344,7 @@ func _update_slalom_spawns(
 	if not has_active_black_hole and not has_active_boss:
 		_black_hole_timer -= delta
 		if _black_hole_timer <= 0.0:
-			_black_hole_timer = randf_range(26.0, 34.0)
+			_black_hole_timer = randf_range(52.0, 68.0)
 			_spawn_black_hole_portal(entities_root, forward_speed)
 
 

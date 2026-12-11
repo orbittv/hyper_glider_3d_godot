@@ -859,8 +859,8 @@ func setup_entity(
 			var boss_idx: int = override_boss_index if override_boss_index >= 0 else maxi(0, (wave_num / 3) - 1)
 			boss_tier = 1 + (boss_idx / 4)
 			var arch_idx: int = posmod(boss_idx, 4)
-			# Мягкий потолок прироста HP после 24-й волны, но выше темп атак и престиж-тир MK-II / MK-III...
-			var base_boss_hp: float = 460.0 + float(mini(wave_num, 24)) * 110.0 + float(maxi(0, wave_num - 24)) * 75.0
+			# Босс чувствуется настоящим флагманом: успевает выйти из варпа и обрушить шквал залпов, требующих манёвра!
+			var base_boss_hp: float = 680.0 + float(mini(wave_num, 24)) * 135.0 + float(maxi(0, wave_num - 24)) * 90.0
 			var tier_fire_mult: float = pow(0.91, float(mini(boss_tier - 1, 5)))
 			var tier_suffix: String = ""
 			if boss_tier == 2:
@@ -879,8 +879,8 @@ func setup_entity(
 				radius = 3.55
 				max_hp = base_boss_hp * 0.95
 				boss_title = "ПРИЗРАК «ФАНТОМ-СНАЙПЕР»" + tier_suffix
-				fire_interval = maxf(1.10, 1.82 * tier_fire_mult)
-				fire_cooldown = 1.35
+				fire_interval = maxf(1.05, 1.65 * tier_fire_mult)
+				fire_cooldown = 0.85
 				_boss_dash_target = Vector2(3.6, 1.2)
 				_boss_dash_timer = 1.4
 			elif arch_idx == 2:
@@ -888,22 +888,22 @@ func setup_entity(
 				radius = 4.05
 				max_hp = base_boss_hp * 1.12
 				boss_title = "АВИАНОСЕЦ «РОЙ-МАТКА»" + tier_suffix
-				fire_interval = maxf(0.98, 1.62 * tier_fire_mult)
-				fire_cooldown = 1.25
+				fire_interval = maxf(0.95, 1.48 * tier_fire_mult)
+				fire_cooldown = 0.80
 			elif arch_idx == 3:
 				boss_archetype = BossArchetype.OMEGA_DREADNOUGHT
 				radius = 4.15
 				max_hp = base_boss_hp * 1.18
 				boss_title = "ДРЕДНОУТ «ЯДРО ОМЕГА-3D»" + tier_suffix
-				fire_interval = maxf(0.82, 1.26 * tier_fire_mult)
-				fire_cooldown = 1.15
+				fire_interval = maxf(0.80, 1.18 * tier_fire_mult)
+				fire_cooldown = 0.72
 			else:
 				boss_archetype = BossArchetype.TITAN_CRUISER
 				radius = 3.85
 				max_hp = base_boss_hp
 				boss_title = "КРЕЙСЕР «ТИТАН-3D»" + tier_suffix
-				fire_interval = maxf(0.88, 1.42 * tier_fire_mult)
-				fire_cooldown = 1.20
+				fire_interval = maxf(0.84, 1.28 * tier_fire_mult)
+				fire_cooldown = 0.75
 			hp = max_hp
 			_boss_warp_timer = BOSS_WARP_DURATION
 			_build_boss_3d_visual()

@@ -39,6 +39,7 @@ static var _trail_cyl_mesh: CylinderMesh
 static var _mat_plasma_orb: ShaderMaterial
 static var _mat_plasma_trail_base: ShaderMaterial
 static var _mat_plasma_trail_heavy: ShaderMaterial
+static var _mat_enemy_trail: ShaderMaterial
 static var _mat_vulcan: StandardMaterial3D
 static var _mat_missile_body: StandardMaterial3D
 static var _mat_missile_flame: ShaderMaterial
@@ -52,6 +53,7 @@ static func clear_static_caches() -> void:
 	_mat_plasma_orb = null
 	_mat_plasma_trail_base = null
 	_mat_plasma_trail_heavy = null
+	_mat_enemy_trail = null
 	_mat_vulcan = null
 	_mat_missile_body = null
 	_mat_missile_flame = null
@@ -110,6 +112,13 @@ static func _ensure_shared_resources() -> void:
 	_mat_plasma_trail_heavy.set_shader_parameter("flame_color", Color(0.22, 1.0, 0.56, 1.0))
 	_mat_plasma_trail_heavy.set_shader_parameter("tail_color", Color(1.0, 0.78, 0.20, 1.0))
 	_mat_plasma_trail_heavy.set_shader_parameter("thrust_power", 1.15)
+
+	_mat_enemy_trail = ShaderMaterial.new()
+	_mat_enemy_trail.shader = jet_shader
+	_mat_enemy_trail.set_shader_parameter("core_color", Color(1.0, 0.94, 0.72, 1.0))
+	_mat_enemy_trail.set_shader_parameter("flame_color", Color(1.0, 0.28, 0.14, 1.0))
+	_mat_enemy_trail.set_shader_parameter("tail_color", Color(0.95, 0.08, 0.42, 1.0))
+	_mat_enemy_trail.set_shader_parameter("thrust_power", 1.25)
 
 	_mat_vulcan = StandardMaterial3D.new()
 	_mat_vulcan.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -186,38 +195,38 @@ func setup_projectile(
 	match kind:
 		Kind.PLASMA_BASE:
 			is_enemy = false
-			damage = 28.0 + dmg_bonus
-			hit_radius = 1.40
+			damage = 25.0 + dmg_bonus
+			hit_radius = 1.32
 			splash_radius = 0.0
 			lifetime = 2.1
 			_configure_plasma_visual(false)
 		Kind.PLASMA_HEAVY:
 			is_enemy = false
-			damage = 54.0 + dmg_bonus * 1.45
-			hit_radius = 1.95
-			splash_radius = 5.6
+			damage = 50.0 + dmg_bonus * 1.45
+			hit_radius = 1.88
+			splash_radius = 5.4
 			lifetime = 2.3
 			_configure_plasma_visual(true)
 		Kind.VULCAN_BULLET:
 			is_enemy = false
-			damage = 18.5 + dmg_bonus * 0.55
-			hit_radius = 1.18
+			damage = 16.5 + dmg_bonus * 0.55
+			hit_radius = 1.12
 			splash_radius = 0.0
 			lifetime = 1.8
 			_configure_vulcan_visual()
 		Kind.HOMING_MISSILE:
 			is_enemy = false
-			damage = 84.0 + dmg_bonus * 1.9
-			hit_radius = 2.15
-			splash_radius = 7.0
+			damage = 80.0 + dmg_bonus * 1.85
+			hit_radius = 2.10
+			splash_radius = 6.8
 			lifetime = 3.2
 			_configure_missile_visual()
 		Kind.ENEMY_PLASMA_BOLT:
 			is_enemy = true
 			damage = 1.0
-			hit_radius = 1.05
+			hit_radius = 1.18
 			splash_radius = 0.0
-			lifetime = 3.6
+			lifetime = 4.2
 			_configure_enemy_bolt_visual()
 
 
@@ -269,16 +278,22 @@ func _configure_missile_visual() -> void:
 
 
 func _configure_enemy_bolt_visual() -> void:
+	# Высококонтрастный огненно-алый плазменный снаряд врага/Босса с длинным шлейфом (отчётливо читается на любом фоне!)
 	_core_mesh.visible = true
 	_core_mesh.mesh = _sphere_core_mesh
 	_core_mesh.material_override = _mat_plasma_orb
-	_core_mesh.set_instance_shader_parameter("plasma_color", Color(1.0, 0.22, 0.46, 0.98))
-	_core_mesh.set_instance_shader_parameter("core_sharpness", 4.6)
+	_core_mesh.set_instance_shader_parameter("plasma_color", Color(1.0, 0.28, 0.14, 1.0))
+	_core_mesh.set_instance_shader_parameter("core_sharpness", 3.6)
 	_core_mesh.rotation = Vector3.ZERO
 	_core_mesh.position = Vector3.ZERO
-	_core_mesh.scale = Vector3(1.22, 1.22, 1.42)
+	_core_mesh.scale = Vector3(1.52, 1.52, 2.05)
 
-	_trail_mesh.visible = false
+	_trail_mesh.visible = true
+	_trail_mesh.mesh = _trail_cyl_mesh
+	_trail_mesh.material_override = _mat_enemy_trail
+	_trail_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	_trail_mesh.position = Vector3(0.0, 0.0, -1.45)
+	_trail_mesh.scale = Vector3(1.22, 1.45, 1.22)
 
 
 func update_projectile(delta: float) -> bool:

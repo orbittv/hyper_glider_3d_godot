@@ -887,31 +887,31 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 	if _timer_laser > 0.0:
 		_timer_laser = maxf(0.0, _timer_laser - delta)
 
-	# Умный 3D-автозахват прицела (Target Lock-On) на ближайшую угрозу впереди по курсу
-	var lock_target: SpaceEntity3D = _find_best_meteor_target(92.0, 7.6)
+	# Тактический коридор 3D-автозахвата: стреляем по целям НА НАШЕМ КУРСЕ (боковые астероиды пролетают мимо по флангам,
+	# если игрок специально не ушёл в сторону, чтобы прицелиться и разбить их!)
+	var lock_target: SpaceEntity3D = _find_best_meteor_target(70.0, 2.85)
 	_glider.update_target_lock(lock_target != null, lock_target.global_position if lock_target != null else Vector3.ZERO, delta)
 
-	# Широкий радар авто-огня с мягкой инерцией 0.38с: заранее прореживает дальние астероиды на горизонте при манёврах,
-	# но полностью замолкает в чистом пустом космосе и в бонусном Гипер-туннеле
-	var fire_target: SpaceEntity3D = lock_target if lock_target != null else _find_best_meteor_target(162.0, 9.5)
+	# Радар авто-огня: реагирует на угрозы впереди по курсу (чуть шире прицела), но не расстреливает края экрана впустую
+	var fire_target: SpaceEntity3D = lock_target if lock_target != null else _find_best_meteor_target(104.0, 3.65)
 	if fire_target != null:
-		_fire_hold_timer = 0.38
+		_fire_hold_timer = 0.28
 	elif _fire_hold_timer > 0.0:
 		_fire_hold_timer = maxf(0.0, _fire_hold_timer - delta)
 	var has_forward_threat: bool = (fire_target != null or _fire_hold_timer > 0.0)
 	var aim_target: SpaceEntity3D = lock_target if lock_target != null else fire_target
 
-	# 1. Базовая спаренная Плазма из крыльевых орудий глайдера (уверенное сведение в точку упреждения цели!)
+	# 1. Базовая спаренная Плазма из крыльевых орудий глайдера (мягкое сведение внутри курсового коридора!)
 	_cd_base_plasma = maxf(0.0, _cd_base_plasma - delta * fire_rate_mult)
 	if has_forward_threat and _cd_base_plasma <= 0.0:
-		_cd_base_plasma = 0.19
+		_cd_base_plasma = 0.21
 		var muzzles: Array[Vector3] = _glider.get_muzzle_positions()
 		for m_pos: Vector3 in muzzles:
 			var bolt_vel := Vector3(0.0, 0.0, -118.0)
 			if aim_target != null:
 				var aim_pt: Vector3 = _compute_lead_aim_point(aim_target, m_pos, 118.0)
 				var to_lock: Vector3 = (aim_pt - m_pos).normalized()
-				var converge_w: float = 0.76 if lock_target != null else 0.48
+				var converge_w: float = 0.48 if lock_target != null else 0.28
 				var forward_dir := Vector3(0.0, 0.0, -1.0).lerp(to_lock, converge_w).normalized()
 				bolt_vel = forward_dir * 118.0
 			_spawn_projectile(
@@ -927,12 +927,12 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 	if _timer_heavy_plasma > 0.0:
 		_cd_heavy_plasma = maxf(0.0, _cd_heavy_plasma - delta * fire_rate_mult)
 		if has_forward_threat and _cd_heavy_plasma <= 0.0:
-			_cd_heavy_plasma = 0.38
+			_cd_heavy_plasma = 0.42
 			var nose_pos: Vector3 = _glider.get_nose_muzzle_position()
 			var heavy_vel := Vector3(0.0, 0.0, -110.0)
 			if aim_target != null:
 				var aim_h: Vector3 = _compute_lead_aim_point(aim_target, nose_pos, 110.0)
-				heavy_vel = Vector3(0.0, 0.0, -1.0).lerp((aim_h - nose_pos).normalized(), 0.65).normalized() * 110.0
+				heavy_vel = Vector3(0.0, 0.0, -1.0).lerp((aim_h - nose_pos).normalized(), 0.38).normalized() * 110.0
 			_spawn_projectile(
 				WeaponProjectile3D.Kind.PLASMA_HEAVY,
 				nose_pos,
@@ -946,14 +946,14 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 	if _timer_vulcan > 0.0:
 		_cd_vulcan = maxf(0.0, _cd_vulcan - delta * fire_rate_mult)
 		if has_forward_threat and _cd_vulcan <= 0.0:
-			_cd_vulcan = 0.10
+			_cd_vulcan = 0.11
 			var muzzles_v: Array[Vector3] = _glider.get_muzzle_positions()
 			for m_pos: Vector3 in muzzles_v:
 				var v_dir := Vector3(0.0, 0.0, -1.0)
 				if aim_target != null:
 					var aim_v: Vector3 = _compute_lead_aim_point(aim_target, m_pos, 138.0)
-					v_dir = v_dir.lerp((aim_v - m_pos).normalized(), 0.62).normalized()
-				var v_vel: Vector3 = v_dir * 138.0 + Vector3(randf_range(-1.1, 1.1), randf_range(-0.85, 0.85), 0.0)
+					v_dir = v_dir.lerp((aim_v - m_pos).normalized(), 0.34).normalized()
+				var v_vel: Vector3 = v_dir * 138.0 + Vector3(randf_range(-1.2, 1.2), randf_range(-0.9, 0.9), 0.0)
 				_spawn_projectile(
 					WeaponProjectile3D.Kind.VULCAN_BULLET,
 					m_pos + Vector3(0.0, 0.12, -0.2),
@@ -984,11 +984,11 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 	else:
 		_glider.hide_quantum_laser()
 
-	# 5. Самонаводящиеся 3D-Ракеты
+	# 5. Самонаводящиеся 3D-Ракеты (запускаются, когда цель достаточно близко в передней полусфере)
 	if _ammo_missiles > 0:
 		_cd_missile = maxf(0.0, _cd_missile - delta * fire_rate_mult)
 		if _cd_missile <= 0.0:
-			var m_target: SpaceEntity3D = _find_best_meteor_target(125.0, 14.0)
+			var m_target: SpaceEntity3D = _find_best_meteor_target(88.0, 8.0)
 			if m_target != null:
 				_cd_missile = 0.58
 				_ammo_missiles = maxi(0, _ammo_missiles - 1)
@@ -1010,21 +1010,21 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 		_cd_drones = maxf(0.0, _cd_drones - delta)
 		var drone_interval: float = maxf(0.40, 0.72 - float(_config.upg_wing_drones) * 0.06)
 		if _cd_drones <= 0.0:
-			var drone_target: SpaceEntity3D = fire_target if fire_target != null else _find_best_meteor_target(128.0, 7.2)
+			var drone_target: SpaceEntity3D = fire_target if fire_target != null else _find_best_meteor_target(86.0, 4.4)
 			if drone_target != null:
 				_cd_drones = drone_interval
 				_glider.trigger_drone_recoil()
 				var d_muzzles: Array[Vector3] = _glider.get_drone_muzzle_positions()
 				for dm_pos: Vector3 in d_muzzles:
 					var d_aim: Vector3 = _compute_lead_aim_point(drone_target, dm_pos, 118.0)
-					var d_dir: Vector3 = Vector3(0.0, 0.0, -1.0).lerp((d_aim - dm_pos).normalized(), 0.72).normalized()
+					var d_dir: Vector3 = Vector3(0.0, 0.0, -1.0).lerp((d_aim - dm_pos).normalized(), 0.45).normalized()
 					var dp: WeaponProjectile3D = _spawn_projectile(
 						WeaponProjectile3D.Kind.PLASMA_BASE,
 						dm_pos,
 						d_dir * 118.0,
 						0.0
 					)
-					dp.damage = (14.0 + float(_config.upg_wing_drones) * 2.2 + dmg_bonus * 0.30) * oc_dmg_mult
+					dp.damage = (12.0 + float(_config.upg_wing_drones) * 2.0 + dmg_bonus * 0.25) * oc_dmg_mult
 
 
 func _spawn_projectile(
@@ -1302,11 +1302,12 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 		_cam_shake = 1.25
 		_trigger_screen_flash(exp_col, 0.50)
 		_show_banner(ent.boss_title + " УНИЧТОЖЕН! ОТКРЫТА 3D ЧЁРНАЯ ДЫРА!", Color(1.0, 0.88, 0.30), 3.4)
-		# Очищаем вражеские снаряды и открываем портал 3D Чёрной дыры прямо по курсу!
+		# Очищаем вражеские снаряды и открываем портал 3D Чёрной дыры впереди (с запасом дистанции на выбор: влететь или обойти!)
 		_clear_enemy_projectiles(false)
+		_director.reset_black_hole_timer()
 		var bh := SpaceEntity3D.new()
 		_entities_root.add_child(bh)
-		bh.setup_entity(SpaceEntity3D.Kind.BLACK_HOLE_PORTAL, Vector3(0.0, 1.2, -52.0), _base_forward_speed, 4.6, _wave)
+		bh.setup_entity(SpaceEntity3D.Kind.BLACK_HOLE_PORTAL, Vector3(0.0, 1.2, -68.0), _base_forward_speed, 4.6, _wave)
 		return
 
 	if is_bomb:
@@ -1398,13 +1399,20 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 
 		var dist: float = g_pos.distance_to(ent.global_position)
 
-		# 1. Влёт в 3D Чёрную дыру -> Прорыв в 3D Гипер-туннель!
+		# 1. 3D Чёрная дыра -> Прорыв в 3D Гипер-туннель (притяжение ощутимое, но от воронки всегда можно уклониться в сторону или Бочкой!)
 		if ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL:
-			# Лёгкое гравитационное притяжение к воронке на близкой дистанции
-			if dist < 14.0 and absf(ent.global_position.z - g_pos.z) < 16.0:
-				var pull: Vector2 = Vector2(ent.global_position.x - g_pos.x, ent.global_position.y - g_pos.y) * delta * 1.4
-				_glider.move_target_by_delta(pull)
-			if dist <= ent.radius + 1.4:
+			var dz_bh: float = absf(ent.global_position.z - g_pos.z)
+			var delta_xy := Vector2(ent.global_position.x - g_pos.x, ent.global_position.y - g_pos.y)
+			var xy_dist: float = delta_xy.length()
+			# Мягкое преодолимое притяжение: ослабевает на 75%, когда игрок активно уводит глайдер в сторону или делает Бочку
+			if xy_dist > 0.6 and xy_dist < 8.5 and dz_bh < 10.5 and not _glider.is_barrel_rolling():
+				var dir_xy: Vector2 = delta_xy / xy_dist
+				var steering_away: bool = _is_dragging or (_glider.current_vel.dot(dir_xy) < -1.0)
+				var falloff: float = clampf(1.0 - xy_dist / 8.5, 0.15, 1.0)
+				var pull_speed: float = (0.55 if steering_away else 2.05) * falloff
+				_glider.move_target_by_delta(dir_xy * pull_speed * delta)
+			# Всасывание срабатывает только при реальном влёте в тёмное ядро горизонта событий (r <= 2.75м), оставляя чистые фланги для облёта!
+			if dz_bh <= 3.2 and xy_dist <= 2.75 and not _glider.is_barrel_rolling():
 				var bh_pos: Vector3 = ent.global_position
 				ent.queue_free()
 				_enter_hyper_tunnel(bh_pos)
@@ -1504,7 +1512,7 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 		ent.attack_counter += 1
 		match ent.boss_archetype:
 			SpaceEntity3D.BossArchetype.PHANTOM_SNIPER:
-				# 2 (в Ярости 3) сверхбыстрых снайперских копья точно по точкам 3D лазерных прицелов
+				# 2 (в Ярости 3) сверхбыстрых снайперских копья по точкам лазерных прицелов + 2 фланговых огненных заряда
 				var beam_cnt: int = 3 if ent.boss_enraged else 2
 				for i: int in range(beam_cnt):
 					var muzzle_off_x: float = (float(i) - float(beam_cnt - 1) * 0.5) * 1.65
@@ -1514,11 +1522,14 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 					if dir_s.z < 0.35:
 						dir_s.z = 0.35
 						dir_s = dir_s.normalized()
-					_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, m_pos, dir_s * 82.0)
+					_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, m_pos, dir_s * 72.0)
+				for side_f: float in [-1.0, 1.0]:
+					var fl_dir := Vector3(to_player.x + side_f * 0.18, to_player.y, maxf(0.72, to_player.z)).normalized()
+					_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(side_f * 2.8, -0.2, 0.0), fl_dir * 52.0)
 				ent.boss_aim_points.clear()
 
 			SpaceEntity3D.BossArchetype.SWARM_CARRIER:
-				# Чередует выпуск звена 3D-дронов-перехватчиков (до 4 активных) и парные залпы турелей
+				# Чередует выпуск звена 3D-дронов-перехватчиков (до 4 активных) и парные клешневые залпы турелей
 				var spawn_cadence: int = 2 if ent.boss_enraged else 3
 				var active_minions: int = 0
 				for n: Node in _get_active_entities():
@@ -1539,26 +1550,24 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 						minion.hp = minion.max_hp
 						_fx3d.spawn_engine_wake_ring(spawn_p, Color(0.24, 1.0, 0.68))
 				else:
-					var shots: int = 4 if ent.boss_enraged else 2
+					var shots: int = 6 if ent.boss_enraged else 4
 					for i: int in range(shots):
 						var sx: float = -3.4 if i % 2 == 0 else 3.4
-						var sy: float = -0.35 if i < 2 else 0.55
+						var sy: float = -0.45 if i < 2 else (0.55 if i < 4 else 0.0)
+						var spread_c: float = (float(i / 2) - 0.5) * 0.14
 						var m_pos: Vector3 = start_pos + Vector3(sx, sy, 0.0)
-						var dir_c: Vector3 = (g_pos - m_pos).normalized()
-						if dir_c.z < 0.30:
-							dir_c.z = 0.60
-							dir_c = dir_c.normalized()
-						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, m_pos, dir_c * 58.0)
+						var dir_c := Vector3(to_player.x + spread_c, to_player.y + sy * 0.08, maxf(0.70, to_player.z)).normalized()
+						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, m_pos, dir_c * 50.0)
 
 			SpaceEntity3D.BossArchetype.OMEGA_DREADNOUGHT:
 				if ent.attack_counter % 2 == 1:
-					# Спиральный 3D bullet-hell (4..6 снарядов по вращающемуся кольцу!)
-					var spokes: int = 6 if ent.boss_enraged else 4
+					# Спиральный 3D bullet-hell (6..8 снарядов по вращающемуся кольцу!)
+					var spokes: int = 8 if ent.boss_enraged else 6
 					var base_ang: float = float(ent.attack_counter) * 0.62
 					for i: int in range(spokes):
 						var ang: float = base_ang + (float(i) / float(spokes)) * TAU
-						var dir_o := Vector3(cos(ang) * 0.24 + to_player.x * 0.45, sin(ang) * 0.20 + to_player.y * 0.45, maxf(0.68, to_player.z)).normalized()
-						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(cos(ang) * 2.4, sin(ang) * 1.8, 0.0), dir_o * 56.0)
+						var dir_o := Vector3(cos(ang) * 0.22 + to_player.x * 0.45, sin(ang) * 0.18 + to_player.y * 0.45, maxf(0.72, to_player.z)).normalized()
+						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(cos(ang) * 2.4, sin(ang) * 1.8, 0.0), dir_o * 48.0)
 				else:
 					# Развёртывающаяся стена с просветом (вынуждает манёвр или 360°-Бочку с рикошетом!)
 					var wall_cnt: int = 7 if ent.boss_enraged else 5
@@ -1567,16 +1576,24 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 						if i == gap_idx:
 							continue
 						var t_w: float = (float(i) - float(wall_cnt - 1) * 0.5) * 0.13
-						var dir_w := Vector3(t_w, to_player.y * 0.72 + t_w * (0.35 if ent.attack_counter % 4 == 0 else -0.35), maxf(0.70, to_player.z)).normalized()
-						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(t_w * 9.0, 0.0, 0.0), dir_w * 62.0)
+						var dir_w := Vector3(t_w, to_player.y * 0.72 + t_w * (0.35 if ent.attack_counter % 4 == 0 else -0.35), maxf(0.72, to_player.z)).normalized()
+						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(t_w * 9.0, 0.0, 0.0), dir_w * 52.0)
 
 			_:
-				# TITAN_CRUISER: классический веер 3..5 снарядов + чередующаяся дуга
-				var fan_count: int = 5 if ent.boss_enraged else 3
-				for i: int in range(fan_count):
-					var spread: float = (float(i) - float(fan_count - 1) * 0.5) * 0.14
-					var dir := Vector3(to_player.x + spread, to_player.y + (ent.attack_counter % 2 - 0.5) * 0.06, to_player.z).normalized()
-					_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(spread * 6.0, 0.0, 0.0), dir * 60.0)
+				# TITAN_CRUISER: чередует широкий веер из 5..7 огненных сфер и объёмный 3D-крест (заставляет активно уклоняться!)
+				if ent.attack_counter % 2 == 1:
+					var fan_count: int = 7 if ent.boss_enraged else 5
+					for i: int in range(fan_count):
+						var spread: float = (float(i) - float(fan_count - 1) * 0.5) * 0.13
+						var dir := Vector3(to_player.x + spread, to_player.y + (ent.attack_counter % 2 - 0.5) * 0.05, maxf(0.72, to_player.z)).normalized()
+						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(spread * 6.5, 0.0, 0.0), dir * 48.0)
+				else:
+					var cross_offsets: Array[Vector2] = [
+						Vector2(0.0, 0.0), Vector2(-0.16, 0.0), Vector2(0.16, 0.0), Vector2(0.0, -0.14), Vector2(0.0, 0.14)
+					]
+					for co: Vector2 in cross_offsets:
+						var dir_x := Vector3(to_player.x + co.x, to_player.y + co.y, maxf(0.72, to_player.z)).normalized()
+						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, start_pos + Vector3(co.x * 7.0, co.y * 5.0, 0.0), dir_x * 52.0)
 
 
 func _collect_orb(ent: SpaceEntity3D) -> void:
@@ -1747,6 +1764,8 @@ func _exit_hyper_tunnel() -> void:
 	_audio.play_hyperjump()
 	_sector_index += 1
 	_env3d.set_sector_palette(_sector_index)
+	if _director != null:
+		_director.reset_black_hole_timer()
 	if _shields < _max_shields:
 		_shields += 1
 	_trigger_screen_flash(Color(0.28, 0.96, 1.0), 0.45)
@@ -2015,13 +2034,13 @@ func _start_new_run() -> void:
 	_sector_index = (_wave - 1) % 4
 	_env3d.set_sector_palette(_sector_index)
 
-	# Начальный бонус арсенала на борту для яркого боевого старта
+	# Начальный бонус арсенала на борту: Плазма+ и 3 ракеты (Овердрайв зарабатывается подбором 2-го оружия в полёте!)
 	var ammo_mult: float = _config.get_ammo_multiplier()
 	var is_boss_rush: bool = (_game_mode == GameConfig.GameMode.BOSS_RUSH)
-	_timer_heavy_plasma = (15.0 if is_boss_rush else 12.0) * ammo_mult
-	_timer_vulcan = (10.0 if is_boss_rush else 8.0) * ammo_mult
+	_timer_heavy_plasma = (12.0 if is_boss_rush else 8.0) * ammo_mult
+	_timer_vulcan = 0.0
 	_timer_laser = 0.0
-	_ammo_missiles = int(round((7.0 if is_boss_rush else 5.0) * ammo_mult))
+	_ammo_missiles = int(round((5.0 if is_boss_rush else 3.0) * ammo_mult))
 	_cd_base_plasma = 0.0
 	_cd_heavy_plasma = 0.0
 	_cd_vulcan = 0.0
