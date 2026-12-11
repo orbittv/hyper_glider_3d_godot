@@ -40,15 +40,21 @@ var _giant_planet: Node3D
 var _giant_planet_mat: ShaderMaterial
 var _giant_ring_mat: ShaderMaterial
 var _giant_ring_inst: MeshInstance3D
+var _giant_moon_pivots: Array[Node3D] = []
 var _giant_preset_idx: int = -1
 var _moon_planet: Node3D
 var _moon_planet_mat: ShaderMaterial
+var _moon_ring_mat: ShaderMaterial
+var _moon_ring_inst: MeshInstance3D
+var _moon_moon_pivots: Array[Node3D] = []
 var _moon_preset_idx: int = -1
+var _natural_moon_mat: ShaderMaterial
 
-# 8 уникальных декоративных 3D-планет (газовые гиганты, лавовый мир, океаническая Земля, ледяная Европа, Марс, Луна)
+# 8 уникальных декоративных 3D-планет (газовые гиганты с кольцами, лавовый мир, океаническая Земля с Луной,
+# ледяная Европа, Марс с 2 спутниками, Серебристая планета) — никогда не появляются рядом друг с другом!
 const PLANET_PRESETS: Array[Dictionary] = [
 	{
-		"type": 0, # Золотой Сатурн с кольцами
+		"type": 0, # Золотой Сатурн с кольцами и далёким Титаном
 		"col_a": Color(0.84, 0.70, 0.44),
 		"col_b": Color(0.50, 0.31, 0.16),
 		"accent": Color(0.98, 0.90, 0.72),
@@ -56,11 +62,12 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.96, 0.84, 0.58, 0.48),
 		"ring_out": Color(0.68, 0.48, 0.28, 0.26),
 		"has_rings": true,
+		"moons": 1,
 		"emissive": 0.0,
-		"scale": 1.06
+		"scale": 1.04
 	},
 	{
-		"type": 2, # Океаническая экзопланета с континентами и облаками
+		"type": 2, # Океаническая экзопланета с континентами, облаками и медленно вращающейся Луной
 		"col_a": Color(0.06, 0.34, 0.72),
 		"col_b": Color(0.18, 0.56, 0.30),
 		"accent": Color(0.92, 0.96, 1.0),
@@ -68,11 +75,12 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.36, 0.86, 1.0, 0.24),
 		"ring_out": Color(0.22, 0.58, 0.92, 0.14),
 		"has_rings": false,
+		"moons": 1,
 		"emissive": 0.0,
-		"scale": 0.95
+		"scale": 0.96
 	},
 	{
-		"type": 1, # Вулканический лавовый мир (реки лавы пылают в тени!)
+		"type": 1, # Вулканический лавовый мир со спутником на орбите
 		"col_a": Color(0.14, 0.11, 0.13),
 		"col_b": Color(0.28, 0.15, 0.12),
 		"accent": Color(1.0, 0.38, 0.08),
@@ -80,8 +88,9 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(1.0, 0.48, 0.16, 0.36),
 		"ring_out": Color(0.65, 0.18, 0.10, 0.20),
 		"has_rings": false,
+		"moons": 1,
 		"emissive": 1.35,
-		"scale": 0.92
+		"scale": 0.94
 	},
 	{
 		"type": 3, # Ледяной мир Европа с бирюзовыми разломами и хрустальными кольцами
@@ -92,11 +101,12 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.58, 0.95, 1.0, 0.44),
 		"ring_out": Color(0.28, 0.62, 0.96, 0.24),
 		"has_rings": true,
+		"moons": 0,
 		"emissive": 0.0,
 		"scale": 0.96
 	},
 	{
-		"type": 4, # Пустынный Марс с каньонами и янтарной дымкой
+		"type": 4, # Пустынный Марс с двумя орбитальными спутниками (Фобос и Деймос)
 		"col_a": Color(0.78, 0.38, 0.20),
 		"col_b": Color(0.42, 0.18, 0.11),
 		"accent": Color(0.94, 0.66, 0.42),
@@ -104,11 +114,12 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.92, 0.56, 0.32, 0.34),
 		"ring_out": Color(0.56, 0.26, 0.16, 0.18),
 		"has_rings": false,
+		"moons": 2,
 		"emissive": 0.0,
-		"scale": 0.90
+		"scale": 0.92
 	},
 	{
-		"type": 0, # Изумрудный газовый колосс с бирюзовыми кольцами
+		"type": 0, # Изумрудный газовый колосс с бирюзовыми кольцами и луной
 		"col_a": Color(0.10, 0.56, 0.52),
 		"col_b": Color(0.06, 0.28, 0.44),
 		"accent": Color(0.48, 0.98, 0.84),
@@ -116,11 +127,12 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.32, 0.98, 0.80, 0.44),
 		"ring_out": Color(0.14, 0.54, 0.78, 0.24),
 		"has_rings": true,
+		"moons": 1,
 		"emissive": 0.0,
-		"scale": 1.08
+		"scale": 1.06
 	},
 	{
-		"type": 0, # Лазурный ледяной гигант (Нептун) с сапфировыми штормами
+		"type": 0, # Лазурный ледяной гигант (Нептун) с сапфировыми штормами и кольцами
 		"col_a": Color(0.12, 0.38, 0.84),
 		"col_b": Color(0.06, 0.18, 0.48),
 		"accent": Color(0.58, 0.88, 1.0),
@@ -128,11 +140,12 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.46, 0.82, 1.0, 0.40),
 		"ring_out": Color(0.28, 0.42, 0.92, 0.22),
 		"has_rings": true,
+		"moons": 0,
 		"emissive": 0.0,
 		"scale": 1.02
 	},
 	{
-		"type": 4, # Серебристая кратерная Луна с холодным голубым свечением
+		"type": 4, # Серебристая кратерная планета с двумя малыми лунами
 		"col_a": Color(0.64, 0.68, 0.74),
 		"col_b": Color(0.30, 0.34, 0.42),
 		"accent": Color(0.86, 0.90, 0.96),
@@ -140,8 +153,9 @@ const PLANET_PRESETS: Array[Dictionary] = [
 		"ring_in": Color(0.72, 0.82, 0.94, 0.30),
 		"ring_out": Color(0.44, 0.54, 0.72, 0.16),
 		"has_rings": false,
+		"moons": 2,
 		"emissive": 0.0,
-		"scale": 0.86
+		"scale": 0.90
 	}
 ]
 
@@ -194,6 +208,8 @@ func _exit_tree() -> void:
 	_tunnel_ring_nodes.clear()
 	_tunnel_ring_mats.clear()
 	_tunnel_ring_base_colors.clear()
+	_giant_moon_pivots.clear()
+	_moon_moon_pivots.clear()
 
 
 func _setup_world_environment() -> void:
@@ -468,13 +484,31 @@ func _setup_distant_planets() -> void:
 	giant_mesh_inst.material_override = _giant_planet_mat
 	_giant_planet.add_child(giant_mesh_inst)
 
-	# Наклонённая система колец вокруг Газового Гиганта (QuadMesh из 2 треугольников вместо 512 у TorusMesh + концентрические пояса и тень!)
+	# Общий материал и меш естественных лун-спутников (кратерная каменистая луна, всего ~192 треуг.)
+	var nat_moon_mesh := SphereMesh.new()
+	nat_moon_mesh.radius = 1.0
+	nat_moon_mesh.height = 2.0
+	nat_moon_mesh.radial_segments = 14
+	nat_moon_mesh.rings = 8
+
+	_natural_moon_mat = ShaderMaterial.new()
+	_natural_moon_mat.shader = planet_shader
+	_natural_moon_mat.set_shader_parameter("planet_type", 4)
+	_natural_moon_mat.set_shader_parameter("band_color_a", Color(0.72, 0.74, 0.78))
+	_natural_moon_mat.set_shader_parameter("band_color_b", Color(0.34, 0.36, 0.42))
+	_natural_moon_mat.set_shader_parameter("accent_color", Color(0.90, 0.92, 0.96))
+	_natural_moon_mat.set_shader_parameter("atmo_color", Color(0.52, 0.68, 0.92))
+	_natural_moon_mat.set_shader_parameter("emissive_strength", 0.0)
+	_natural_moon_mat.set_shader_parameter("seed_offset", 27.4)
+
+	# Наклонённая система колец вокруг Планеты A (2 треугольника + концентрические пояса и тень!)
 	var p_ring_mesh := QuadMesh.new()
 	p_ring_mesh.size = Vector2(36.0, 36.0)
 	p_ring_mesh.orientation = PlaneMesh.FACE_Y
+	var ring_shader := load("res://Shaders/PlanetRing3D.gdshader") as Shader
 
 	_giant_ring_mat = ShaderMaterial.new()
-	_giant_ring_mat.shader = load("res://Shaders/PlanetRing3D.gdshader") as Shader
+	_giant_ring_mat.shader = ring_shader
 
 	_giant_ring_inst = MeshInstance3D.new()
 	_giant_ring_inst.mesh = p_ring_mesh
@@ -482,16 +516,18 @@ func _setup_distant_planets() -> void:
 	_giant_ring_inst.rotation_degrees = Vector3(68.0, 24.0, -18.0)
 	_giant_planet.add_child(_giant_ring_inst)
 
-	# 2. Вторая далёкая экзопланета-спутник на правом фланге
+	_giant_moon_pivots = _attach_orbiting_moons(_giant_planet, nat_moon_mesh, 9.5)
+
+	# 2. Вторая далёкая экзопланета (всегда разнесена на >=120м по Z и на противоположном фланге!)
 	_moon_planet = Node3D.new()
-	_moon_planet.position = Vector3(36.0, -9.5, -165.0)
+	_moon_planet.position = Vector3(36.0, -9.5, -240.0)
 	_planets_root.add_child(_moon_planet)
 
 	var moon_sphere := SphereMesh.new()
-	moon_sphere.radius = 5.2
-	moon_sphere.height = 10.4
-	moon_sphere.radial_segments = 22
-	moon_sphere.rings = 12
+	moon_sphere.radius = 8.0
+	moon_sphere.height = 16.0
+	moon_sphere.radial_segments = 24
+	moon_sphere.rings = 14
 
 	_moon_planet_mat = ShaderMaterial.new()
 	_moon_planet_mat.shader = planet_shader
@@ -499,6 +535,44 @@ func _setup_distant_planets() -> void:
 	moon_mesh_inst.mesh = moon_sphere
 	moon_mesh_inst.material_override = _moon_planet_mat
 	_moon_planet.add_child(moon_mesh_inst)
+
+	var p_ring_mesh_b := QuadMesh.new()
+	p_ring_mesh_b.size = Vector2(30.4, 30.4)
+	p_ring_mesh_b.orientation = PlaneMesh.FACE_Y
+	_moon_ring_mat = ShaderMaterial.new()
+	_moon_ring_mat.shader = ring_shader
+	_moon_ring_inst = MeshInstance3D.new()
+	_moon_ring_inst.mesh = p_ring_mesh_b
+	_moon_ring_inst.material_override = _moon_ring_mat
+	_moon_ring_inst.rotation_degrees = Vector3(66.0, -22.0, 16.0)
+	_moon_planet.add_child(_moon_ring_inst)
+
+	_moon_moon_pivots = _attach_orbiting_moons(_moon_planet, nat_moon_mesh, 8.0)
+
+
+func _attach_orbiting_moons(host_planet: Node3D, moon_mesh: SphereMesh, host_radius: float) -> Array[Node3D]:
+	var pivots: Array[Node3D] = []
+	var orbit_specs: Array[Dictionary] = [
+		{"dist": host_radius * 1.92, "rad": host_radius * 0.24, "tilt": Vector3(14.0, 0.0, -16.0), "start_y": 0.45},
+		{"dist": host_radius * 2.55, "rad": host_radius * 0.15, "tilt": Vector3(-18.0, 0.0, 22.0), "start_y": 3.55}
+	]
+	for spec: Dictionary in orbit_specs:
+		var tilt_node := Node3D.new()
+		tilt_node.rotation_degrees = Vector3(spec["tilt"])
+		host_planet.add_child(tilt_node)
+
+		var pivot := Node3D.new()
+		pivot.rotation.y = float(spec["start_y"])
+		tilt_node.add_child(pivot)
+
+		var m_inst := MeshInstance3D.new()
+		m_inst.mesh = moon_mesh
+		m_inst.material_override = _natural_moon_mat
+		m_inst.scale = Vector3.ONE * float(spec["rad"])
+		m_inst.position = Vector3(float(spec["dist"]), 0.0, 0.0)
+		pivot.add_child(m_inst)
+		pivots.append(pivot)
+	return pivots
 
 
 func set_brightness(val: float) -> void:
@@ -529,13 +603,15 @@ func set_sector_palette(sector_idx: int) -> void:
 	var m_idx: int = posmod(_sector_index * 2 + 1, PLANET_PRESETS.size())
 	_apply_planet_preset(true, g_idx)
 	_apply_planet_preset(false, m_idx)
-	# Обновляем звёздную панораму 3D-планет и наклон колец при переходе в новый сектор
+	# Строго разводим две планеты по глубине (~175м по Z) и противоположным флангам: в кадре всегда царит одна планета!
 	if _giant_planet != null and _moon_planet != null:
 		var flip_x: float = -1.0 if (_sector_index % 2 == 0) else 1.0
-		_giant_planet.position = Vector3(flip_x * 34.0, 14.5 if _sector_index < 2 else -11.5, -142.0)
-		_moon_planet.position = Vector3(-flip_x * 36.0, -9.5 if _sector_index < 2 else 13.0, -168.0)
+		_giant_planet.position = Vector3(flip_x * 36.0, 13.5 if _sector_index < 2 else -11.0, -115.0)
+		_moon_planet.position = Vector3(-flip_x * 42.0, -9.5 if _sector_index < 2 else 12.5, -290.0)
 		if _giant_ring_inst != null:
 			_giant_ring_inst.rotation_degrees = Vector3(68.0, 24.0 * flip_x, -18.0 * flip_x)
+		if _moon_ring_inst != null:
+			_moon_ring_inst.rotation_degrees = Vector3(66.0, -22.0 * flip_x, 16.0 * flip_x)
 	if _hyper_tunnel_mat != null:
 		_hyper_tunnel_mat.set_shader_parameter("primary_color", Color(pal["core"]).darkened(0.18))
 		_hyper_tunnel_mat.set_shader_parameter("secondary_color", Color(pal["neb_b"]).lightened(0.22))
@@ -573,15 +649,23 @@ func _apply_planet_preset(is_giant: bool, preset_idx: int) -> void:
 	if node != null:
 		var sc: float = float(pr["scale"]) * randf_range(0.92, 1.12)
 		node.scale = Vector3.ONE * sc
+	var moon_count: int = int(pr.get("moons", 0))
+	var ring_inst: MeshInstance3D = _giant_ring_inst if is_giant else _moon_ring_inst
+	var ring_mat: ShaderMaterial = _giant_ring_mat if is_giant else _moon_ring_mat
+	var pivots: Array[Node3D] = _giant_moon_pivots if is_giant else _moon_moon_pivots
 	if is_giant:
 		_giant_preset_idx = idx
-		if _giant_ring_inst != null:
-			_giant_ring_inst.visible = bool(pr["has_rings"])
-		if _giant_ring_mat != null:
-			_giant_ring_mat.set_shader_parameter("ring_color_inner", Color(pr["ring_in"]))
-			_giant_ring_mat.set_shader_parameter("ring_color_outer", Color(pr["ring_out"]))
 	else:
 		_moon_preset_idx = idx
+	if ring_inst != null:
+		ring_inst.visible = bool(pr["has_rings"])
+	if ring_mat != null:
+		ring_mat.set_shader_parameter("ring_color_inner", Color(pr["ring_in"]))
+		ring_mat.set_shader_parameter("ring_color_outer", Color(pr["ring_out"]))
+	for m_i: int in range(pivots.size()):
+		if pivots[m_i] != null:
+			pivots[m_i].visible = (m_i < moon_count)
+			pivots[m_i].rotation.y = randf_range(0.0, TAU)
 
 
 func set_tunnel_warmup(active: bool) -> void:
@@ -660,30 +744,46 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 				var base_c: Color = _tunnel_ring_base_colors[i]
 				_tunnel_ring_mats[i].albedo_color = Color(base_c.r, base_c.g, base_c.b, base_c.a * far_fade * near_fade * _tunnel_blend)
 
-	# Медленный величественный параллакс далёких 3D-планет на горизонте (в туннеле не тратим CPU на скрытые планеты)
+	# Медленный величественный параллакс далёких 3D-планет на горизонте (одинаковая скорость + дистанция >=120м по Z,
+	# чтобы планеты всегда сменяли друг друга по одной, а их естественные луны плавно вращались по орбитам!)
 	if _planets_root != null:
 		_planets_root.visible = not is_tunnel
 		if not is_tunnel:
+			var planet_dz: float = forward_speed * 0.165 * delta
 			if _giant_planet != null:
-				_giant_planet.position.z += forward_speed * 0.14 * delta
-				_giant_planet.rotation.y += delta * 0.06
-				if _giant_ring_inst != null:
-					_giant_ring_inst.rotate_object_local(Vector3.UP, delta * 0.10)
+				_giant_planet.position.z += planet_dz
+				_giant_planet.rotation.y += delta * 0.055
+				if _giant_ring_inst != null and _giant_ring_inst.visible:
+					_giant_ring_inst.rotate_object_local(Vector3.UP, delta * 0.09)
+				for m_i: int in range(_giant_moon_pivots.size()):
+					var mp_node: Node3D = _giant_moon_pivots[m_i]
+					if mp_node != null and mp_node.visible:
+						mp_node.rotation.y += delta * (0.28 if m_i == 0 else -0.44)
 				if _giant_planet.position.z > 28.0:
 					var next_g: int = _pick_next_planet_preset(_giant_preset_idx, _moon_preset_idx)
 					_apply_planet_preset(true, next_g)
-					var side_g: float = -1.0 if randi() % 2 == 0 else 1.0
-					_giant_planet.position = Vector3(side_g * randf_range(29.0, 39.0), randf_range(-14.0, 17.5), -188.0)
+					var opp_g: float = -signf(_moon_planet.position.x) if (_moon_planet != null and absf(_moon_planet.position.x) > 1.0) else -1.0
+					var safe_z_g: float = minf(-235.0, (_moon_planet.position.z if _moon_planet != null else -80.0) - randf_range(165.0, 195.0))
+					_giant_planet.position = Vector3(opp_g * randf_range(35.0, 44.0), randf_range(-13.5, 16.5), safe_z_g)
 					if _giant_ring_inst != null:
-						_giant_ring_inst.rotation_degrees = Vector3(randf_range(60.0, 76.0), side_g * randf_range(16.0, 32.0), -side_g * randf_range(12.0, 26.0))
+						_giant_ring_inst.rotation_degrees = Vector3(randf_range(60.0, 76.0), opp_g * randf_range(16.0, 32.0), -opp_g * randf_range(12.0, 26.0))
 			if _moon_planet != null:
-				_moon_planet.position.z += forward_speed * 0.19 * delta
-				_moon_planet.rotation.y -= delta * 0.09
+				_moon_planet.position.z += planet_dz
+				_moon_planet.rotation.y -= delta * 0.065
+				if _moon_ring_inst != null and _moon_ring_inst.visible:
+					_moon_ring_inst.rotate_object_local(Vector3.UP, -delta * 0.08)
+				for m_i: int in range(_moon_moon_pivots.size()):
+					var mp_node2: Node3D = _moon_moon_pivots[m_i]
+					if mp_node2 != null and mp_node2.visible:
+						mp_node2.rotation.y += delta * (0.32 if m_i == 0 else -0.48)
 				if _moon_planet.position.z > 28.0:
 					var next_m: int = _pick_next_planet_preset(_moon_preset_idx, _giant_preset_idx)
 					_apply_planet_preset(false, next_m)
 					var opp_side: float = -signf(_giant_planet.position.x) if (_giant_planet != null and absf(_giant_planet.position.x) > 1.0) else 1.0
-					_moon_planet.position = Vector3(opp_side * randf_range(28.0, 40.0), randf_range(-13.5, 14.5), -196.0)
+					var safe_z_m: float = minf(-235.0, (_giant_planet.position.z if _giant_planet != null else -80.0) - randf_range(165.0, 195.0))
+					_moon_planet.position = Vector3(opp_side * randf_range(35.0, 44.0), randf_range(-13.5, 16.5), safe_z_m)
+					if _moon_ring_inst != null:
+						_moon_ring_inst.rotation_degrees = Vector3(randf_range(60.0, 76.0), opp_side * randf_range(16.0, 32.0), -opp_side * randf_range(12.0, 26.0))
 
 	# 100% GPU-прокрутка всех 340 3D-звёзд через 2 uniform-параметра без CPU-цикла и без перезаливки MultiMesh!
 	var star_speed: float = forward_speed * (1.65 if is_tunnel else (1.55 if is_hyper else 1.15))

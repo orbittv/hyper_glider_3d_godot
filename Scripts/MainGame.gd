@@ -1399,20 +1399,21 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 
 		var dist: float = g_pos.distance_to(ent.global_position)
 
-		# 1. 3D Чёрная дыра -> Прорыв в 3D Гипер-туннель (притяжение ощутимое, но от воронки всегда можно уклониться в сторону или Бочкой!)
+		# 1. 3D Чёрная дыра -> Прорыв в 3D Гипер-туннель:
+		#    - Если игрок целится в воронку, лёгкая гравитационная воронка помогает уверенно влететь в ядро (r <= 3.75м)
+		#    - Если игрок активно уводит глайдер в сторону или делает 360°-Бочку, притяжение ослабевает и даёт честно уклониться!
 		if ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL:
 			var dz_bh: float = absf(ent.global_position.z - g_pos.z)
 			var delta_xy := Vector2(ent.global_position.x - g_pos.x, ent.global_position.y - g_pos.y)
 			var xy_dist: float = delta_xy.length()
-			# Мягкое преодолимое притяжение: ослабевает на 75%, когда игрок активно уводит глайдер в сторону или делает Бочку
-			if xy_dist > 0.6 and xy_dist < 8.5 and dz_bh < 10.5 and not _glider.is_barrel_rolling():
+			if xy_dist > 0.4 and xy_dist < 8.8 and dz_bh < 12.0 and not _glider.is_barrel_rolling():
 				var dir_xy: Vector2 = delta_xy / xy_dist
-				var steering_away: bool = _is_dragging or (_glider.current_vel.dot(dir_xy) < -1.0)
-				var falloff: float = clampf(1.0 - xy_dist / 8.5, 0.15, 1.0)
-				var pull_speed: float = (0.55 if steering_away else 2.05) * falloff
+				var target_dist: float = Vector2(ent.global_position.x - _glider.target_pos.x, ent.global_position.y - _glider.target_pos.y).length()
+				var steering_away: bool = (target_dist > xy_dist + 0.35) or (_glider.current_vel.dot(dir_xy) < -1.2)
+				var falloff: float = clampf(1.0 - xy_dist / 8.8, 0.18, 1.0)
+				var pull_speed: float = (0.45 if steering_away else 2.85) * falloff
 				_glider.move_target_by_delta(dir_xy * pull_speed * delta)
-			# Всасывание срабатывает только при реальном влёте в тёмное ядро горизонта событий (r <= 2.75м), оставляя чистые фланги для облёта!
-			if dz_bh <= 3.2 and xy_dist <= 2.75 and not _glider.is_barrel_rolling():
+			if dz_bh <= 4.4 and xy_dist <= 3.75 and not _glider.is_barrel_rolling():
 				var bh_pos: Vector3 = ent.global_position
 				ent.queue_free()
 				_enter_hyper_tunnel(bh_pos)
