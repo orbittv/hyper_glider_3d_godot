@@ -138,6 +138,7 @@ var _bar_boss_hp: ProgressBar
 var _slot_panels: Array[PanelContainer] = []
 var _slot_labels: Array[Label] = []
 var _btn_hyper: Button
+var _hyper_ready_shimmer: ColorRect
 var _bar_hyper: ProgressBar
 
 var _menu_overlay: Control
@@ -618,12 +619,24 @@ func _process(delta: float) -> void:
 	elif _lbl_combo != null and _lbl_combo.scale != Vector2.ONE:
 		_lbl_combo.scale = Vector2.ONE
 
-	# Мягкое неоновое дыхание кнопки готового Гипер-Ядра (100% заряда)
+	# Яркое неоновое сияние, пульсация масштаба и перелив кнопки готовой Гиперскорости (100% заряда)
 	if _state == GameState.PLAYING and _btn_hyper != null and _hyper_charge >= 100.0 and _hyper_timer <= 0.0 and _tunnel_timer <= 0.0:
-		var hb: float = 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.0065)
+		var t_ms: float = float(Time.get_ticks_msec())
+		var hb: float = 0.5 + 0.5 * sin(t_ms * 0.0085)
+		_btn_hyper.pivot_offset = _btn_hyper.size * 0.5
+		var pulse_sc: float = 1.0 + 0.055 * hb
+		_btn_hyper.scale = Vector2(pulse_sc, pulse_sc)
 		var hsb := _btn_hyper.get_theme_stylebox("normal") as StyleBoxFlat
 		if hsb != null:
-			hsb.border_color = Color(0.32, 0.98, 0.80, 0.92).lerp(Color(0.92, 1.0, 1.0, 1.0), hb)
+			hsb.border_color = Color(0.32, 1.0, 0.84, 0.96).lerp(Color(1.0, 0.96, 0.58, 1.0), hb)
+			hsb.shadow_color = Color(0.16, 1.0, 0.82, lerpf(0.45, 0.88, hb))
+			hsb.shadow_size = int(round(lerpf(8.0, 17.0, hb)))
+		if _bar_hyper != null:
+			var b_fill := _bar_hyper.get_theme_stylebox("fill") as StyleBoxFlat
+			if b_fill != null:
+				b_fill.bg_color = Color(0.22, 0.98, 0.82, 0.95).lerp(Color(1.0, 0.94, 0.45, 1.0), hb)
+	elif _btn_hyper != null and _btn_hyper.scale != Vector2.ONE:
+		_btn_hyper.scale = Vector2.ONE
 
 	_update_floating_labels(unscaled_dt)
 	_update_boot_loader(unscaled_dt)
@@ -1797,8 +1810,14 @@ func _exit_hyper_tunnel() -> void:
 func _add_hyper_charge(amount: float) -> void:
 	if _hyper_timer > 0.0 or _tunnel_timer > 0.0:
 		return
+	var was_ready: bool = _hyper_charge >= 100.0
 	var mult: float = (1.0 + float(_config.upg_hyper_core) * 0.12) * _config.get_hull_hyper_charge_mult()
 	_hyper_charge = clampf(_hyper_charge + amount * mult, 0.0, 100.0)
+	if not was_ready and _hyper_charge >= 100.0:
+		_audio.play_weapon_pickup()
+		_trigger_edge_flash(Color(0.24, 1.0, 0.82), 0.48)
+		if _banner_timer <= 0.0:
+			_show_banner("ГИПЕРСКОРОСТЬ ГОТОВА — ЖМИ КНОПКУ!", Color(0.34, 1.0, 0.84), 2.3)
 
 
 func _try_activate_hyper_core() -> void:
@@ -1964,6 +1983,8 @@ func _clear_world_entities() -> void:
 func _enter_menu_state() -> void:
 	_reset_touch_drag_state()
 	_bank_uncommitted_credits()
+	if _state != GameState.MENU and _config != null:
+		_config.update_wave_checkpoint(_game_mode, _wave)
 	_state = GameState.MENU
 	_clear_world_entities()
 	_glider.reset_glider()
@@ -2470,11 +2491,36 @@ func _build_hud_ui() -> void:
 
 	_btn_hyper = UiBuilder.create_neon_button(
 		"ГИПЕР-ЯДРО 0%",
-		Vector2(204.0, 30.0),
+		Vector2(216.0, 32.0),
 		Color(0.05, 0.16, 0.28, 0.92),
 		Color(0.24, 0.78, 0.96, 0.70),
 		Color(0.82, 0.95, 1.0),
 		12
+	)
+	_btn_hyper.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.08, 0.95))
+	_btn_hyper.add_theme_constant_override("outline_size", 2)
+	_hyper_ready_shimmer = ColorRect.new()
+	_hyper_ready_shimmer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hyper_ready_shimmer.offset_left = 2.0
+	_hyper_ready_shimmer.offset_top = 2.0
+	_hyper_ready_shimmer.offset_right = -2.0
+	_hyper_ready_shimmer.offset_bottom = -2.0
+	_hyper_ready_shimmer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hyper_ready_shimmer.show_behind_parent = true
+	_hyper_ready_shimmer.visible = false
+	var hyper_shimmer_mat := ShaderMaterial.new()
+	hyper_shimmer_mat.shader = load("res://Shaders/LaunchButtonShimmer.gdshader") as Shader
+	hyper_shimmer_mat.set_shader_parameter("corner_radius", 10.0)
+	hyper_shimmer_mat.set_shader_parameter("cycle_period", 1.45)
+	hyper_shimmer_mat.set_shader_parameter("sweep_duration", 0.72)
+	hyper_shimmer_mat.set_shader_parameter("col_emerald", Color(0.04, 0.72, 0.56, 0.98))
+	hyper_shimmer_mat.set_shader_parameter("col_turquoise", Color(0.14, 0.94, 0.78, 0.98))
+	hyper_shimmer_mat.set_shader_parameter("col_cyan", Color(0.98, 0.92, 0.34, 0.98))
+	_hyper_ready_shimmer.material = hyper_shimmer_mat
+	_btn_hyper.add_child(_hyper_ready_shimmer)
+	_btn_hyper.resized.connect(func() -> void:
+		_btn_hyper.pivot_offset = _btn_hyper.size * 0.5
+		hyper_shimmer_mat.set_shader_parameter("rect_size", Vector2(maxf(1.0, _btn_hyper.size.x - 4.0), maxf(1.0, _btn_hyper.size.y - 4.0)))
 	)
 	_btn_hyper.pressed.connect(_try_activate_hyper_core)
 	_hyper_hbox.add_child(_btn_hyper)
@@ -2711,19 +2757,43 @@ func _update_hud_ui() -> void:
 		if h_mode == 3:
 			_btn_hyper.text = "ГИПЕР-ТУННЕЛЬ %.1fС" % (float(h_val) * 0.1)
 			if mode_changed:
+				_set_hyper_button_ready_fx(false)
 				UiBuilder.apply_button_colors(_btn_hyper, Color(0.32, 0.10, 0.55, 0.96), Color(0.92, 0.45, 1.0, 1.0))
 		elif h_mode == 2:
 			_btn_hyper.text = "ГИПЕРСКОРОСТЬ %.1fС" % (float(h_val) * 0.1)
 			if mode_changed:
+				_set_hyper_button_ready_fx(false)
 				UiBuilder.apply_button_colors(_btn_hyper, Color(0.06, 0.48, 0.38, 0.96), Color(0.35, 1.0, 0.82, 1.0))
 		elif h_mode == 1:
-			_btn_hyper.text = "ПУСК ГИПЕР-ЯДРА! [SPACE]"
+			_btn_hyper.text = ">> ГИПЕРСКОРОСТЬ! <<" if OS.has_feature("mobile") else ">> ГИПЕР! [SPACE] <<"
 			if mode_changed:
-				UiBuilder.apply_button_colors(_btn_hyper, Color(0.08, 0.52, 0.42, 0.98), Color(0.42, 1.0, 0.84, 1.0))
+				_set_hyper_button_ready_fx(true)
+				UiBuilder.apply_button_colors(_btn_hyper, Color(0.05, 0.46, 0.38, 0.24), Color(0.42, 1.0, 0.84, 1.0))
 		else:
 			_btn_hyper.text = "ГИПЕР-ЯДРО %d%%" % h_val
 			if mode_changed:
+				_set_hyper_button_ready_fx(false)
 				UiBuilder.apply_button_colors(_btn_hyper, Color(0.05, 0.16, 0.28, 0.92), Color(0.24, 0.78, 0.96, 0.70))
+
+
+func _set_hyper_button_ready_fx(ready: bool) -> void:
+	if _hyper_ready_shimmer != null:
+		_hyper_ready_shimmer.visible = ready
+	if _btn_hyper == null:
+		return
+	var sb_n := _btn_hyper.get_theme_stylebox("normal") as StyleBoxFlat
+	if sb_n != null:
+		sb_n.set_border_width_all(3 if ready else 2)
+		sb_n.shadow_size = 12 if ready else 0
+		sb_n.shadow_offset = Vector2.ZERO
+		sb_n.shadow_color = Color(0.18, 1.0, 0.82, 0.72) if ready else Color(0.0, 0.0, 0.0, 0.0)
+	_btn_hyper.add_theme_color_override("font_color", Color(1.0, 0.99, 0.88) if ready else Color(0.86, 0.96, 1.0))
+	if not ready:
+		_btn_hyper.scale = Vector2.ONE
+		if _bar_hyper != null:
+			var b_fill := _bar_hyper.get_theme_stylebox("fill") as StyleBoxFlat
+			if b_fill != null:
+				b_fill.bg_color = Color(0.22, 0.94, 0.82, 0.92)
 
 
 func _update_weapon_slot_ui(idx: int, title: String, active: bool, val_str: String, active_col: Color) -> void:

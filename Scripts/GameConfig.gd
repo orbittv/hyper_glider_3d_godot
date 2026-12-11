@@ -112,13 +112,14 @@ func load_data() -> void:
 	invert_y_axis = bool(cfg.get_value("feel", "invert_y_axis", false))
 	high_quality_3d = bool(cfg.get_value("feel", "high_quality_3d", true))
 
-	# На новом запуске игры старт по умолчанию мягко ставится с 1-й волны (любой открытый чекпоинт до best_wave выбирается в 1 тап в меню)
+	# При входе в игру по умолчанию выбирается максимально доступный уровень волны (чтобы «В ПОЛЁТ!» продолжал с последнего прогресса)
 	for m_key: Variant in MODE_RECORD_KEYS.keys():
 		var m: GameMode = int(m_key) as GameMode
 		var suffix: String = String(MODE_RECORD_KEYS[m])
 		_high_scores[m] = maxi(0, int(cfg.get_value("records", "high_score_" + suffix, 0)))
-		_best_waves[m] = maxi(1, int(cfg.get_value("records", "best_wave_" + suffix, 1)))
-		_saved_waves[m] = 1
+		var best_w: int = maxi(1, int(cfg.get_value("records", "best_wave_" + suffix, 1)))
+		_best_waves[m] = best_w
+		_saved_waves[m] = best_w
 	var saved_mode_int: int = clampi(int(cfg.get_value("records", "last_game_mode", int(GameMode.ARCADE))), 0, int(GameMode.HYPER_SLALOM))
 	last_game_mode = saved_mode_int as GameMode
 
@@ -451,8 +452,15 @@ func set_saved_wave(mode: GameMode, w: int) -> void:
 func update_wave_checkpoint(mode: GameMode, current_w: int) -> void:
 	var norm_m: GameMode = _normalize_mode(mode)
 	var w: int = maxi(1, current_w)
+	var changed: bool = false
 	if w > get_best_wave(norm_m):
 		_best_waves[norm_m] = w
+		changed = true
+	var max_w: int = get_best_wave(norm_m)
+	if get_saved_wave(norm_m) != max_w:
+		_saved_waves[norm_m] = max_w
+		changed = true
+	if changed:
 		save_data()
 
 
@@ -465,5 +473,6 @@ func register_run_result(mode: GameMode, score: int, wave: int) -> bool:
 		is_new_record = true
 	if w > get_best_wave(norm_m):
 		_best_waves[norm_m] = w
+	_saved_waves[norm_m] = get_best_wave(norm_m)
 	save_data()
 	return is_new_record
