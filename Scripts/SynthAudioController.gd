@@ -49,6 +49,8 @@ func _exit_tree() -> void:
 		if p != null:
 			p.stop()
 			p.stream = null
+	_sfx_pool.clear()
+	_music_player = null
 	_stream_music = null
 	_stream_orb_pickup = null
 	_stream_orb_winning = null

@@ -241,13 +241,17 @@ func _apply_3d_quality_settings() -> void:
 		_glider.set_high_detail_geometry(_config.high_quality_3d)
 
 
+func _reset_touch_drag_state() -> void:
+	_is_dragging = false
+	_active_touches.clear()
+
+
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			_handle_back_navigation()
 		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
-			_active_touches.clear()
-			_is_dragging = false
+			_reset_touch_drag_state()
 			_flush_settings_save()
 			_bank_uncommitted_credits()
 			if _state == GameState.PLAYING:
@@ -411,6 +415,7 @@ func _exit_tree() -> void:
 	if _toast_tween != null and _toast_tween.is_valid():
 		_toast_tween.kill()
 	_toast_tween = null
+	_shader_warmup_node = null
 	_active_boss = null
 	_frame_entities.clear()
 	_active_touches.clear()
@@ -1231,6 +1236,10 @@ func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
 	var killed: bool = ent.apply_damage(amount)
 	if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D and ent.boss_enraged and not was_enraged:
 		_audio.play_boss_warning()
+		var rage_col: Color = _get_boss_theme_color(ent.boss_archetype)
+		_cam_shake = maxf(_cam_shake, 0.42)
+		if _fx3d != null:
+			_fx3d.spawn_warp_shockwave(ent.global_position, rage_col, 1.6, 10.5, 0.55, 0.0)
 		_show_banner(ent.boss_title + " — ФАЗА ЯРОСТИ!", Color(1.0, 0.32, 0.25), 2.4)
 	if killed:
 		_on_meteor_destroyed(ent)
@@ -1403,6 +1412,8 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 		#    - Если игрок целится в воронку, лёгкая гравитационная воронка помогает уверенно влететь в ядро (r <= 3.75м)
 		#    - Если игрок активно уводит глайдер в сторону или делает 360°-Бочку, притяжение ослабевает и даёт честно уклониться!
 		if ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL:
+			if ent.is_destroyed:
+				continue
 			var dz_bh: float = absf(ent.global_position.z - g_pos.z)
 			var delta_xy := Vector2(ent.global_position.x - g_pos.x, ent.global_position.y - g_pos.y)
 			var xy_dist: float = delta_xy.length()
@@ -1414,6 +1425,7 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 				var pull_speed: float = (0.45 if steering_away else 2.85) * falloff
 				_glider.move_target_by_delta(dir_xy * pull_speed * delta)
 			if dz_bh <= 4.4 and xy_dist <= 3.75 and not _glider.is_barrel_rolling():
+				ent.is_destroyed = true
 				var bh_pos: Vector3 = ent.global_position
 				ent.queue_free()
 				_enter_hyper_tunnel(bh_pos)
@@ -1421,7 +1433,8 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 
 		# 1b. Кольцо ускорения
 		if ent.kind == SpaceEntity3D.Kind.BOOST_RING_3D:
-			if absf(ent.position.z - g_pos.z) < 2.2 and Vector2(ent.position.x - g_pos.x, ent.position.y - g_pos.y).length() <= ent.radius + 0.85:
+			if not ent.is_destroyed and absf(ent.position.z - g_pos.z) < 2.2 and Vector2(ent.position.x - g_pos.x, ent.position.y - g_pos.y).length() <= ent.radius + 0.85:
+				ent.is_destroyed = true
 				_stat_rings += 1
 				_increment_combo()
 				var is_slalom: bool = (_game_mode == GameConfig.GameMode.HYPER_SLALOM)
@@ -1598,6 +1611,9 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 
 
 func _collect_orb(ent: SpaceEntity3D) -> void:
+	if ent == null or ent.is_destroyed or ent.is_queued_for_deletion():
+		return
+	ent.is_destroyed = true
 	var pos: Vector3 = ent.global_position
 	var ammo_mult: float = _config.get_ammo_multiplier()
 
@@ -1625,7 +1641,8 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 			else:
 				var emp_pts: int = _scale_score((280 + cleared_bolts * 35) * _combo)
 				_score += emp_pts
-				_apply_aoe_explosion(_glider.global_position + Vector3(0.0, 0.0, -18.0), 18.0, 85.0, Color(0.24, 1.0, 0.72))
+				_fx3d.spawn_warp_shockwave(_glider.global_position + Vector3(0.0, 0.0, -2.0), Color(0.24, 1.0, 0.76), 0.9, 9.5, 0.48, -32.0)
+				_apply_aoe_explosion(_glider.global_position + Vector3(0.0, 0.0, -24.0), 26.0, 85.0, Color(0.24, 1.0, 0.72))
 				_spawn_floating_3d_text(pos, "СВЕРХЗАРЯД ЭМИ +%d!" % emp_pts, Color(1.0, 0.88, 0.30))
 			_glider.trigger_shield_flash(false)
 			_audio.play_shield_restore()
@@ -1754,8 +1771,12 @@ func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
-		if ent != null and ent.is_hostile() and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
-			_fx3d.spawn_meteor_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
+		if ent != null and ent.is_hostile() and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D and not ent.is_destroyed and not ent.is_queued_for_deletion():
+			ent.is_destroyed = true
+			if ent.is_enemy_ship():
+				_fx3d.spawn_ship_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
+			else:
+				_fx3d.spawn_meteor_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
 			ent.queue_free()
 
 
@@ -1796,7 +1817,7 @@ func _has_active_black_hole() -> bool:
 	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
-		if ent != null and ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL:
+		if ent != null and ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL and not ent.is_destroyed and not ent.is_queued_for_deletion():
 			return true
 	return false
 
@@ -1941,6 +1962,7 @@ func _clear_world_entities() -> void:
 
 
 func _enter_menu_state() -> void:
+	_reset_touch_drag_state()
 	_bank_uncommitted_credits()
 	_state = GameState.MENU
 	_clear_world_entities()
@@ -1995,6 +2017,7 @@ func _spawn_wave_boss() -> void:
 
 func _start_new_run() -> void:
 	_finish_boot_loader_immediately()
+	_reset_touch_drag_state()
 	_audio.play_ui_click()
 	_clear_world_entities()
 	_glider.reset_glider()
@@ -2070,6 +2093,7 @@ func _start_new_run() -> void:
 
 
 func _toggle_pause(paused: bool) -> void:
+	_reset_touch_drag_state()
 	_audio.play_ui_click()
 	if paused and _state == GameState.PLAYING:
 		Engine.time_scale = 1.0
@@ -2084,6 +2108,7 @@ func _toggle_pause(paused: bool) -> void:
 
 
 func _trigger_game_over() -> void:
+	_reset_touch_drag_state()
 	Engine.time_scale = 1.0
 	_slowmo_timer = 0.0
 	_state = GameState.GAME_OVER
@@ -2614,17 +2639,26 @@ func _update_hud_ui() -> void:
 	var sec_mode: int = 2 if _tunnel_timer > 0.0 else (1 if _hyper_timer > 0.0 else (3 if _get_active_special_weapons_count() >= 3 else 0))
 	var sec_tenths: int = int(round((_tunnel_timer if sec_mode == 2 else _hyper_timer) * 10.0))
 	if sec_mode != _hud_c_sector_mode or ((sec_mode == 1 or sec_mode == 2) and sec_tenths != _hud_c_sector_tenths) or (sec_mode == 0 and _sector_index != _hud_c_sector_idx):
+		var sec_mode_changed: bool = (sec_mode != _hud_c_sector_mode)
 		_hud_c_sector_mode = sec_mode
 		_hud_c_sector_tenths = sec_tenths
 		_hud_c_sector_idx = _sector_index
 		if sec_mode == 3:
 			_lbl_sector.text = "ОВЕРДРАЙВ АРСЕНАЛА — ОГОНЬ x1.25!"
+			if sec_mode_changed:
+				_lbl_sector.add_theme_color_override("font_color", Color(1.0, 0.86, 0.28))
 		elif sec_mode == 2:
 			_lbl_sector.text = "3D ГИПЕР-ТУННЕЛЬ ЧЁРНОЙ ДЫРЫ: %.1f СЕК" % (float(sec_tenths) * 0.1)
+			if sec_mode_changed:
+				_lbl_sector.add_theme_color_override("font_color", Color(0.86, 0.56, 1.0))
 		elif sec_mode == 1:
 			_lbl_sector.text = "ГИПЕРСКОРОСТЬ АКТИВНА: %.1f СЕК" % (float(sec_tenths) * 0.1)
+			if sec_mode_changed:
+				_lbl_sector.add_theme_color_override("font_color", Color(0.32, 1.0, 0.80))
 		else:
 			_lbl_sector.text = _env3d.get_current_sector_name()
+			if sec_mode_changed:
+				_lbl_sector.add_theme_color_override("font_color", Color(0.68, 0.90, 1.0))
 
 	if _boss_hud_panel != null:
 		var has_b: bool = is_instance_valid(_active_boss) and not _active_boss.is_destroyed and not _active_boss.is_queued_for_deletion()
@@ -3028,12 +3062,7 @@ func _build_hangar_overlay() -> void:
 			if _config.buy_upgrade(key_str):
 				_audio.play_weapon_pickup()
 				_glider.set_drones_active(_config.upg_wing_drones > 0)
-				_max_shields = _config.get_max_shields()
-				if _max_shields > prev_max_sh:
-					_shields = mini(_max_shields, _shields + (_max_shields - prev_max_sh))
-				_refresh_hangar_ui()
-				_refresh_menu_ui()
-				_update_hud_ui()
+				_sync_hangar_shields_and_ui(prev_max_sh)
 			else:
 				_audio.play_ui_click()
 		)
@@ -3111,14 +3140,7 @@ func _build_hangar_overlay() -> void:
 			if _config.buy_or_select_hull(h_id):
 				_audio.play_weapon_pickup()
 				_glider.apply_hull_skin(_config.selected_hull, _config.get_hull_barrel_roll_cd_mult())
-				_max_shields = _config.get_max_shields()
-				if _max_shields > prev_max_sh:
-					_shields = mini(_max_shields, _shields + (_max_shields - prev_max_sh))
-				else:
-					_shields = mini(_shields, _max_shields)
-				_refresh_hangar_ui()
-				_refresh_menu_ui()
-				_update_hud_ui()
+				_sync_hangar_shields_and_ui(prev_max_sh)
 			else:
 				_audio.play_ui_click()
 		)
@@ -3128,18 +3150,15 @@ func _build_hangar_overlay() -> void:
 	var btn_refund := UiBuilder.create_danger_button("СБРОСИТЬ АПГРЕЙДЫ И ВЕРНУТЬ КР", 44.0, 14)
 	btn_refund.pressed.connect(func() -> void:
 		_audio.play_ui_click()
+		var prev_max_sh: int = _max_shields
 		_config.refund_all_upgrades()
 		_glider.set_drones_active(false)
-		_max_shields = _config.get_max_shields()
-		_shields = mini(_shields, _max_shields)
 		var base_ammo_mult: float = _config.get_ammo_multiplier()
 		_timer_heavy_plasma = minf(_timer_heavy_plasma, 38.0 * base_ammo_mult)
 		_timer_vulcan = minf(_timer_vulcan, 42.0 * base_ammo_mult)
 		_timer_laser = minf(_timer_laser, 28.0 * base_ammo_mult)
 		_ammo_missiles = mini(_ammo_missiles, int(round(16.0 * base_ammo_mult)))
-		_refresh_hangar_ui()
-		_refresh_menu_ui()
-		_update_hud_ui()
+		_sync_hangar_shields_and_ui(prev_max_sh)
 	)
 	card_vbox.add_child(btn_refund)
 
@@ -3150,6 +3169,17 @@ func _build_hangar_overlay() -> void:
 		_update_hud_ui()
 	)
 	card_vbox.add_child(btn_close)
+
+
+func _sync_hangar_shields_and_ui(prev_max_sh: int) -> void:
+	_max_shields = _config.get_max_shields()
+	if _max_shields > prev_max_sh:
+		_shields = mini(_max_shields, _shields + (_max_shields - prev_max_sh))
+	else:
+		_shields = mini(_shields, _max_shields)
+	_refresh_hangar_ui()
+	_refresh_menu_ui()
+	_update_hud_ui()
 
 
 func _refresh_hangar_ui() -> void:
@@ -3219,6 +3249,50 @@ func _refresh_hangar_ui() -> void:
 				UiBuilder.apply_button_colors(h_b, Color(0.06, 0.10, 0.18, 0.85), Color(0.24, 0.42, 0.56, 0.45))
 
 
+func _bind_settings_slider(
+	vbox: VBoxContainer,
+	title_text: String,
+	min_v: float,
+	max_v: float,
+	step_v: float,
+	init_v: float,
+	format_fn: Callable,
+	apply_fn: Callable
+) -> void:
+	var init_str: String = String(format_fn.call(init_v))
+	var row: Dictionary = UiBuilder.create_slider_row(vbox, title_text, init_str, min_v, max_v, step_v, init_v)
+	var sl := row["slider"] as HSlider
+	var lbl := row["label_val"] as Label
+	sl.value_changed.connect(func(v: float) -> void:
+		lbl.text = String(format_fn.call(v))
+		apply_fn.call(v)
+		_settings_dirty_save = true
+	)
+	sl.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
+
+
+func _add_settings_toggle_button(
+	vbox: VBoxContainer,
+	prefix_text: String,
+	on_label: String,
+	off_label: String,
+	init_state: bool,
+	toggle_fn: Callable
+) -> void:
+	var btn := UiBuilder.create_secondary_button(
+		prefix_text + (on_label if init_state else off_label),
+		44.0,
+		14
+	)
+	btn.pressed.connect(func() -> void:
+		_audio.play_ui_click()
+		var new_state: bool = bool(toggle_fn.call())
+		btn.text = prefix_text + (on_label if new_state else off_label)
+		_config.save_data()
+	)
+	vbox.add_child(btn)
+
+
 func _build_settings_overlay() -> void:
 	var modal: Dictionary = _create_registered_modal(
 		22.0,
@@ -3234,160 +3308,46 @@ func _build_settings_overlay() -> void:
 	card_vbox.add_child(UiBuilder.create_label("НАСТРОЙКИ 3D И АУДИО", 22, Color(0.38, 0.96, 1.0), HORIZONTAL_ALIGNMENT_CENTER, 3))
 
 	var vbox: VBoxContainer = UiBuilder.create_vertical_scroll_box(card_vbox, 8)
-	# 1. Громкость музыки
-	var row_mus: Dictionary = UiBuilder.create_slider_row(
-		vbox,
-		"ГРОМКОСТЬ МУЗЫКИ",
-		"%d%%" % int(round(_config.music_volume * 100.0)),
-		0.0,
-		1.0,
-		0.05,
-		_config.music_volume
-	)
-	var sl_mus := row_mus["slider"] as HSlider
-	var lbl_mus := row_mus["label_val"] as Label
-	sl_mus.value_changed.connect(func(v: float) -> void:
+	var fmt_pct := func(v: float) -> String: return "%d%%" % int(round(v * 100.0))
+
+	_bind_settings_slider(vbox, "ГРОМКОСТЬ МУЗЫКИ", 0.0, 1.0, 0.05, _config.music_volume, fmt_pct, func(v: float) -> void:
 		_config.music_volume = v
-		lbl_mus.text = "%d%%" % int(round(v * 100.0))
 		_audio.apply_volumes(_config.music_volume, _config.sfx_volume)
-		_settings_dirty_save = true
 	)
-	sl_mus.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
-
-	# 2. Громкость эффектов
-	var row_sfx: Dictionary = UiBuilder.create_slider_row(
-		vbox,
-		"ГРОМКОСТЬ SFX (ПЛАЗМА / ВЗРЫВЫ)",
-		"%d%%" % int(round(_config.sfx_volume * 100.0)),
-		0.0,
-		1.0,
-		0.05,
-		_config.sfx_volume
-	)
-	var sl_sfx := row_sfx["slider"] as HSlider
-	var lbl_sfx := row_sfx["label_val"] as Label
-	sl_sfx.value_changed.connect(func(v: float) -> void:
+	_bind_settings_slider(vbox, "ГРОМКОСТЬ SFX (ПЛАЗМА / ВЗРЫВЫ)", 0.0, 1.0, 0.05, _config.sfx_volume, fmt_pct, func(v: float) -> void:
 		_config.sfx_volume = v
-		lbl_sfx.text = "%d%%" % int(round(v * 100.0))
 		_audio.apply_volumes(_config.music_volume, _config.sfx_volume)
-		_settings_dirty_save = true
 	)
-	sl_sfx.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
-
-	# 3. Чувствительность 3D-маневрирования
-	var row_sens: Dictionary = UiBuilder.create_slider_row(
-		vbox,
-		"ОТЗЫВЧИВОСТЬ 3D-ГЛАЙДЕРА",
-		"%.2fx" % _config.glider_responsiveness,
-		0.6,
-		1.6,
-		0.05,
-		_config.glider_responsiveness
-	)
-	var sl_sens := row_sens["slider"] as HSlider
-	var lbl_sens := row_sens["label_val"] as Label
-	sl_sens.value_changed.connect(func(v: float) -> void:
+	_bind_settings_slider(vbox, "ОТЗЫВЧИВОСТЬ 3D-ГЛАЙДЕРА", 0.6, 1.6, 0.05, _config.glider_responsiveness, func(v: float) -> String: return "%.2fx" % v, func(v: float) -> void:
 		_config.glider_responsiveness = v
-		lbl_sens.text = "%.2fx" % v
-		_settings_dirty_save = true
 	)
-	sl_sens.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
-
-	# 4. Угол обзора 3D-камеры (FOV)
-	var row_fov: Dictionary = UiBuilder.create_slider_row(
-		vbox,
-		"УГОЛ ОБЗОРА 3D-КАМЕРЫ (FOV)",
-		"%d°" % int(round(_config.camera_fov_base)),
-		56.0,
-		78.0,
-		1.0,
-		_config.camera_fov_base
-	)
-	var sl_fov := row_fov["slider"] as HSlider
-	var lbl_fov := row_fov["label_val"] as Label
-	sl_fov.value_changed.connect(func(v: float) -> void:
+	_bind_settings_slider(vbox, "УГОЛ ОБЗОРА 3D-КАМЕРЫ (FOV)", 56.0, 78.0, 1.0, _config.camera_fov_base, func(v: float) -> String: return "%d°" % int(round(v)), func(v: float) -> void:
 		_config.camera_fov_base = v
-		lbl_fov.text = "%d°" % int(round(v))
-		_settings_dirty_save = true
 	)
-	sl_fov.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
-
-	# 5. Яркость туманности космоса
-	var row_bg: Dictionary = UiBuilder.create_slider_row(
-		vbox,
-		"ЯРКОСТЬ КОСМОСА И ТУМАННОСТИ",
-		"%d%%" % int(round(_config.bg_brightness * 100.0)),
-		0.35,
-		1.30,
-		0.05,
-		_config.bg_brightness
-	)
-	var sl_bg := row_bg["slider"] as HSlider
-	var lbl_bg := row_bg["label_val"] as Label
-	sl_bg.value_changed.connect(func(v: float) -> void:
+	_bind_settings_slider(vbox, "ЯРКОСТЬ КОСМОСА И ТУМАННОСТИ", 0.35, 1.30, 0.05, _config.bg_brightness, fmt_pct, func(v: float) -> void:
 		_config.bg_brightness = v
-		lbl_bg.text = "%d%%" % int(round(v * 100.0))
 		_env3d.set_brightness(v)
-		_settings_dirty_save = true
 	)
-	sl_bg.drag_ended.connect(func(_val_changed: bool) -> void: _flush_settings_save())
 
-	# Переключатель качества 3D-эффектов (Glow / MSAA 2x / свет) для экономии батареи и слабых GPU
-	var btn_quality := UiBuilder.create_secondary_button(
-		"3D-ГРАФИКА (GLOW / MSAA): " + ("МАКС" if _config.high_quality_3d else "ЭКОНОМ"),
-		44.0,
-		14
-	)
-	btn_quality.pressed.connect(func() -> void:
-		_audio.play_ui_click()
+	_add_settings_toggle_button(vbox, "3D-ГРАФИКА (GLOW / MSAA): ", "МАКС", "ЭКОНОМ", _config.high_quality_3d, func() -> bool:
 		_config.high_quality_3d = not _config.high_quality_3d
-		btn_quality.text = "3D-ГРАФИКА (GLOW / MSAA): " + ("МАКС" if _config.high_quality_3d else "ЭКОНОМ")
 		_apply_3d_quality_settings()
-		_config.save_data()
+		return _config.high_quality_3d
 	)
-	vbox.add_child(btn_quality)
-
-	# Переключатель инверсии оси Y
-	var btn_invert_y := UiBuilder.create_secondary_button(
-		"ИНВЕРСИЯ ВЕРТИКАЛИ (ОСЬ Y): " + ("ВКЛ" if _config.invert_y_axis else "ВЫКЛ"),
-		44.0,
-		14
-	)
-	btn_invert_y.pressed.connect(func() -> void:
-		_audio.play_ui_click()
+	_add_settings_toggle_button(vbox, "ИНВЕРСИЯ ВЕРТИКАЛИ (ОСЬ Y): ", "ВКЛ", "ВЫКЛ", _config.invert_y_axis, func() -> bool:
 		_config.invert_y_axis = not _config.invert_y_axis
-		btn_invert_y.text = "ИНВЕРСИЯ ВЕРТИКАЛИ (ОСЬ Y): " + ("ВКЛ" if _config.invert_y_axis else "ВЫКЛ")
-		_config.save_data()
+		return _config.invert_y_axis
 	)
-	vbox.add_child(btn_invert_y)
-
-	var btn_swipe := UiBuilder.create_secondary_button(
-		"УПРАВЛЕНИЕ: " + ("СВАЙП" if _config.swipe_control_enabled else "КАСАНИЕ"),
-		44.0,
-		14
-	)
-	btn_swipe.pressed.connect(func() -> void:
-		_audio.play_ui_click()
+	_add_settings_toggle_button(vbox, "УПРАВЛЕНИЕ: ", "СВАЙП", "КАСАНИЕ", _config.swipe_control_enabled, func() -> bool:
 		_config.swipe_control_enabled = not _config.swipe_control_enabled
-		btn_swipe.text = "УПРАВЛЕНИЕ: " + ("СВАЙП" if _config.swipe_control_enabled else "КАСАНИЕ")
-		_config.save_data()
+		return _config.swipe_control_enabled
 	)
-	vbox.add_child(btn_swipe)
-
-	var btn_vibro := UiBuilder.create_secondary_button(
-		"ВИБРООТКЛИК: " + ("ВКЛ" if _config.vibration_enabled else "ВЫКЛ"),
-		44.0,
-		14
-	)
-	btn_vibro.pressed.connect(func() -> void:
-		_audio.play_ui_click()
+	_add_settings_toggle_button(vbox, "ВИБРООТКЛИК: ", "ВКЛ", "ВЫКЛ", _config.vibration_enabled, func() -> bool:
 		_config.vibration_enabled = not _config.vibration_enabled
-		btn_vibro.text = "ВИБРООТКЛИК: " + ("ВКЛ" if _config.vibration_enabled else "ВЫКЛ")
 		if _config.vibration_enabled and DisplayServer.get_name() != "headless":
 			Input.vibrate_handheld(40)
-		_config.save_data()
+		return _config.vibration_enabled
 	)
-	vbox.add_child(btn_vibro)
 
 	var btn_close := UiBuilder.create_primary_button("СОХРАНИТЬ И ЗАКРЫТЬ", 52.0, 18)
 	btn_close.pressed.connect(func() -> void:

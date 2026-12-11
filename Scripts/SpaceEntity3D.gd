@@ -89,20 +89,14 @@ static var _mat_plasma_green_core: StandardMaterial3D
 static var _mat_plasma_gold_core: StandardMaterial3D
 static var _mat_black_hole_void: StandardMaterial3D
 static var _mat_black_hole_singularity: ShaderMaterial
-static var _mat_black_hole_disk: ShaderMaterial
 static var _mat_enemy_hull: ShaderMaterial
 static var _mat_enemy_neon: StandardMaterial3D
-static var _mat_boss_core: StandardMaterial3D
 static var _mat_boss_phantom_neon: StandardMaterial3D
-static var _mat_boss_phantom_core: StandardMaterial3D
 static var _mat_boss_carrier_hull: ShaderMaterial
 static var _mat_boss_carrier_neon: StandardMaterial3D
-static var _mat_boss_carrier_core: StandardMaterial3D
 static var _mat_boss_omega_hull: ShaderMaterial
 static var _mat_boss_omega_neon: StandardMaterial3D
-static var _mat_boss_omega_core: StandardMaterial3D
 static var _mat_quantum_crystal: StandardMaterial3D
-static var _mat_quantum_crystal_halo: StandardMaterial3D
 static var _mat_gold_crystal: StandardMaterial3D
 static var _mat_sniper_hull: ShaderMaterial
 static var _mat_sniper_sight: ShaderMaterial
@@ -117,9 +111,7 @@ static var _sniper_sight_mesh: CylinderMesh
 static var _crystal_octa_mesh: ArrayMesh
 static var _bh_void_mesh: SphereMesh
 static var _bh_disk_mesh: QuadMesh
-static var _enemy_body_mesh: BoxMesh
 static var _enemy_wing_mesh: BoxMesh
-static var _enemy_prow_mesh: CylinderMesh
 
 const WEAPON_ORB_KINDS: Array[Kind] = [
 	Kind.ORB_WEAPON_PLASMA,
@@ -161,20 +153,14 @@ static func clear_static_caches() -> void:
 	_mat_plasma_gold_core = null
 	_mat_black_hole_void = null
 	_mat_black_hole_singularity = null
-	_mat_black_hole_disk = null
 	_mat_enemy_hull = null
 	_mat_enemy_neon = null
-	_mat_boss_core = null
 	_mat_boss_phantom_neon = null
-	_mat_boss_phantom_core = null
 	_mat_boss_carrier_hull = null
 	_mat_boss_carrier_neon = null
-	_mat_boss_carrier_core = null
 	_mat_boss_omega_hull = null
 	_mat_boss_omega_neon = null
-	_mat_boss_omega_core = null
 	_mat_quantum_crystal = null
-	_mat_quantum_crystal_halo = null
 	_mat_gold_crystal = null
 	_mat_sniper_hull = null
 	_mat_sniper_sight = null
@@ -186,9 +172,7 @@ static func clear_static_caches() -> void:
 	_crystal_octa_mesh = null
 	_bh_void_mesh = null
 	_bh_disk_mesh = null
-	_enemy_body_mesh = null
 	_enemy_wing_mesh = null
-	_enemy_prow_mesh = null
 
 
 static func warm_up_assets() -> void:
@@ -205,25 +189,23 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_rock_bomb_green,
 		_mat_rock_bomb_gold,
 		_mat_black_hole_singularity,
-		_mat_black_hole_disk,
 		_mat_quantum_crystal,
-		_mat_quantum_crystal_halo,
 		_mat_gold_crystal,
 		_mat_enemy_hull,
 		_mat_sniper_hull,
 		_mat_sniper_sight,
 		_mat_boost_ring,
-		_mat_boss_core,
 		_mat_boss_carrier_hull,
 		_mat_boss_omega_hull,
 		_mat_hit_flash,
 		FxManager3D.get_shared_fx_material(),
 		FxManager3D.get_shared_smoke_material(),
-		WeaponProjectile3D.get_shared_plasma_material()
+		WeaponProjectile3D.get_shared_plasma_material(),
+		WeaponProjectile3D.get_shared_enemy_trail_material()
 	]
 	for i: int in range(mats.size()):
 		var mi := MeshInstance3D.new()
-		mi.mesh = _bh_disk_mesh if (mats[i] == _mat_black_hole_disk or mats[i] == _mat_black_hole_singularity) else _rock_meshes_low[0]
+		mi.mesh = _bh_disk_mesh if mats[i] == _mat_black_hole_singularity else _rock_meshes_low[0]
 		mi.material_override = mats[i]
 		mi.scale = Vector3.ONE * 0.05
 		mi.position = Vector3(float(i - 5) * 0.15, 0.0, 0.0)
@@ -335,12 +317,6 @@ static func _ensure_shared_assets() -> void:
 	_mat_black_hole_singularity.set_shader_parameter("spin_speed", 2.35)
 	_mat_black_hole_singularity.set_shader_parameter("equatorial_disk", 1.05)
 
-	_mat_black_hole_disk = ShaderMaterial.new()
-	var bh_shader := load("res://Shaders/BlackHoleDisk3D.gdshader") as Shader
-	_mat_black_hole_disk.shader = bh_shader
-	_mat_black_hole_disk.render_priority = -5
-	_mat_black_hole_disk.set_shader_parameter("opacity", 0.72)
-
 	_orb_sphere_mesh = SphereMesh.new()
 	_orb_sphere_mesh.radius = 0.52
 	_orb_sphere_mesh.height = 1.04
@@ -364,18 +340,8 @@ static func _ensure_shared_assets() -> void:
 	_bh_disk_mesh = QuadMesh.new()
 	_bh_disk_mesh.size = Vector2(17.6, 17.6)
 
-	_enemy_body_mesh = BoxMesh.new()
-	_enemy_body_mesh.size = Vector3(1.1, 0.45, 2.2)
-
 	_enemy_wing_mesh = BoxMesh.new()
 	_enemy_wing_mesh.size = Vector3(3.1, 0.12, 0.95)
-
-	# Гранёный ромбовидный носовой обтекатель (8 треугольников) для хищного силуэта врагов и 3D-Боссов
-	_enemy_prow_mesh = CylinderMesh.new()
-	_enemy_prow_mesh.top_radius = 0.04
-	_enemy_prow_mesh.bottom_radius = 0.56
-	_enemy_prow_mesh.height = 1.65
-	_enemy_prow_mesh.radial_segments = 4
 
 	_mat_enemy_hull = ShaderMaterial.new()
 	_mat_enemy_hull.shader = armor_shader
@@ -389,21 +355,9 @@ static func _ensure_shared_assets() -> void:
 	_mat_enemy_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_enemy_neon.albedo_color = Color(1.0, 0.22, 0.45)
 
-	_mat_boss_core = StandardMaterial3D.new()
-	_mat_boss_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_boss_core.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_boss_core.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_boss_core.albedo_color = Color(1.0, 0.26, 0.52, 0.90)
-
 	_mat_boss_phantom_neon = StandardMaterial3D.new()
 	_mat_boss_phantom_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_boss_phantom_neon.albedo_color = Color(0.74, 0.28, 1.0)
-
-	_mat_boss_phantom_core = StandardMaterial3D.new()
-	_mat_boss_phantom_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_boss_phantom_core.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_boss_phantom_core.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_boss_phantom_core.albedo_color = Color(0.86, 0.28, 1.0, 0.92)
 
 	_mat_boss_carrier_hull = ShaderMaterial.new()
 	_mat_boss_carrier_hull.shader = armor_shader
@@ -417,12 +371,6 @@ static func _ensure_shared_assets() -> void:
 	_mat_boss_carrier_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_boss_carrier_neon.albedo_color = Color(0.22, 1.0, 0.64)
 
-	_mat_boss_carrier_core = StandardMaterial3D.new()
-	_mat_boss_carrier_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_boss_carrier_core.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_boss_carrier_core.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_boss_carrier_core.albedo_color = Color(0.24, 1.0, 0.68, 0.92)
-
 	_mat_boss_omega_hull = ShaderMaterial.new()
 	_mat_boss_omega_hull.shader = armor_shader
 	_mat_boss_omega_hull.set_shader_parameter("armor_color", Color(0.26, 0.16, 0.09))
@@ -435,12 +383,6 @@ static func _ensure_shared_assets() -> void:
 	_mat_boss_omega_neon.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_mat_boss_omega_neon.albedo_color = Color(1.0, 0.78, 0.22)
 
-	_mat_boss_omega_core = StandardMaterial3D.new()
-	_mat_boss_omega_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_boss_omega_core.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_boss_omega_core.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_boss_omega_core.albedo_color = Color(1.0, 0.62, 0.16, 0.94)
-
 	_crystal_octa_mesh = _generate_octahedron_crystal_mesh()
 
 	_mat_quantum_crystal = StandardMaterial3D.new()
@@ -450,12 +392,6 @@ static func _ensure_shared_assets() -> void:
 	_mat_quantum_crystal.emission_enabled = true
 	_mat_quantum_crystal.emission = Color(0.32, 0.88, 1.0)
 	_mat_quantum_crystal.emission_energy_multiplier = 1.65
-
-	_mat_quantum_crystal_halo = StandardMaterial3D.new()
-	_mat_quantum_crystal_halo.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_quantum_crystal_halo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_mat_quantum_crystal_halo.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_mat_quantum_crystal_halo.albedo_color = Color(0.55, 0.42, 1.0, 0.82)
 
 	_mat_gold_crystal = StandardMaterial3D.new()
 	_mat_gold_crystal.albedo_color = Color(1.0, 0.84, 0.22, 0.98)

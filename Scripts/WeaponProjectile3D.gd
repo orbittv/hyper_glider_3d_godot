@@ -64,6 +64,11 @@ static func get_shared_plasma_material() -> ShaderMaterial:
 	return _mat_plasma_orb
 
 
+static func get_shared_enemy_trail_material() -> ShaderMaterial:
+	_ensure_shared_resources()
+	return _mat_enemy_trail
+
+
 static func warm_up_resources() -> void:
 	_ensure_shared_resources()
 

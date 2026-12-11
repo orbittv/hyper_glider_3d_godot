@@ -108,14 +108,21 @@ static func create_primary_button(text: String, height: float = 60.0, font_size:
 ## - Насыщенный неоновый градиент (бирюзово-изумрудный -> яркий циан) + мягкое внешнее свечение
 ## - Диагональный световой луч + перелив букв слева направо раз в 2.4 сек с паузой
 ## - Дыхание свечения рамки и лёгкий пружинный отклик при нажатии
+static func _kill_button_scale_tween(btn: Button) -> void:
+	if btn != null and btn.has_meta("press_tween"):
+		var wr := btn.get_meta("press_tween") as WeakRef
+		btn.remove_meta("press_tween")
+		if wr != null:
+			var old_tw := wr.get_ref() as Tween
+			if old_tw != null and old_tw.is_valid():
+				old_tw.kill()
+
+
 static func _begin_button_scale_tween(btn: Button, trans: Tween.TransitionType) -> Tween:
 	btn.pivot_offset = btn.size * 0.5
-	if btn.has_meta("press_tween"):
-		var old_tw := btn.get_meta("press_tween") as Tween
-		if old_tw != null and old_tw.is_valid():
-			old_tw.kill()
+	_kill_button_scale_tween(btn)
 	var tw := btn.create_tween()
-	btn.set_meta("press_tween", tw)
+	btn.set_meta("press_tween", weakref(tw))
 	tw.set_trans(trans).set_ease(Tween.EASE_OUT)
 	return tw
 
@@ -192,6 +199,9 @@ static func create_launch_hero_button(text: String, height: float = 64.0, font_s
 		var tw: Tween = _begin_button_scale_tween(btn, Tween.TRANS_BACK)
 		tw.tween_property(btn, "scale", Vector2(1.03, 1.04), 0.11)
 		tw.tween_property(btn, "scale", Vector2.ONE, 0.12)
+	)
+	btn.tree_exiting.connect(func() -> void:
+		_kill_button_scale_tween(btn)
 	)
 
 	return btn

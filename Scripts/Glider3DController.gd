@@ -496,10 +496,18 @@ func reset_glider() -> void:
 	_barrel_roll_cd = 0.0
 	_roll_ready_flash = 0.0
 	_gun_recoil = 0.0
+	_drone_recoil = 0.0
+	_muzzle_flash_energy = 0.0
+	if _muzzle_light != null:
+		_muzzle_light.light_energy = 0.0
 	if _gun_left != null:
 		_gun_left.position.z = -0.58
 	if _gun_right != null:
 		_gun_right.position.z = -0.58
+	if _drone_left != null:
+		_drone_left.rotation = Vector3.ZERO
+	if _drone_right != null:
+		_drone_right.rotation = Vector3.ZERO
 	hide_quantum_laser()
 
 
