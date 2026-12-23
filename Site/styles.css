@@ -55,7 +55,7 @@ body {
   flex-direction: column;
 }
 
-h1, h2, h3, .brand-title, .lang-btn, .pill, .launch-btn {
+h1, h2, h3, .brand-title, .lang-btn, .pill {
   font-family: "Xolonium", system-ui, sans-serif;
   letter-spacing: 0.03em;
 }
@@ -213,7 +213,6 @@ a:hover {
   flex-wrap: wrap;
   justify-content: center;
   gap: 9px;
-  margin-bottom: 24px;
 }
 
 .pill {
@@ -238,63 +237,6 @@ a:hover {
 .pill--violet {
   border-color: rgba(182, 107, 255, 0.5);
   color: #d6a8ff;
-}
-
-/* Signature In-Game Shimmer CTA ("В ПОЛЁТ!" style) */
-.hero-actions {
-  display: flex;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.launch-btn {
-  position: relative;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 26px;
-  border-radius: 14px;
-  background: linear-gradient(100deg, #068c76 0%, #09b3bd 52%, #14cff5 100%);
-  border: 2px solid #7afff2;
-  color: #f4ffff;
-  font-size: 0.94rem;
-  font-weight: 700;
-  text-shadow: 0 1px 4px rgba(2, 16, 30, 0.85);
-  box-shadow: 0 0 22px rgba(20, 232, 208, 0.38), 0 8px 20px rgba(0, 0, 0, 0.4);
-}
-
-.launch-btn::after {
-  content: "";
-  position: absolute;
-  top: -20%;
-  left: -45%;
-  width: 36%;
-  height: 140%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.48), transparent);
-  transform: skewX(-24deg);
-  animation: beam-sweep 3.2s ease-in-out infinite;
-  pointer-events: none;
-}
-
-@keyframes beam-sweep {
-  0% { left: -45%; opacity: 0; }
-  12% { opacity: 1; }
-  45% { left: 125%; opacity: 0; }
-  100% { left: 125%; opacity: 0; }
-}
-
-.launch-btn:hover {
-  color: #ffffff;
-  transform: translateY(-2px);
-  box-shadow: 0 0 28px rgba(46, 255, 205, 0.58), 0 10px 24px rgba(0, 0, 0, 0.48);
-}
-
-.launch-btn svg {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
 }
 
 /* Sections */
@@ -495,11 +437,6 @@ main.grow {
   justify-content: center;
   gap: 18px;
   font-size: 0.88rem;
-}
-
-.footer-dev {
-  font-size: 0.88rem;
-  color: #cbe2fa;
 }
 
 .footer-copy {
