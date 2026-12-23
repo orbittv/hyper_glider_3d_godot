@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hyper Glider 3D — Космическая 3D экшен-аркада</title>
+  <meta name="description" content="Динамичная космическая 3D экшен-аркада от 3-го лица: полёт сквозь астероиды, плазменный мульти-арсенал, битвы с 3D-боссами, Чёрные дыры и Гипер-туннель. Офлайн и без рекламы.">
+  <meta name="author" content="Моисеев Дмитрий">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Hyper Glider 3D — 3D Space Action Arcade">
+  <meta property="og:description" content="3D space flight, multi-weapon plasma arsenal, 3D boss duels, Black Hole portals & Hyper-Tunnel. 100% offline, zero ads.">
+  <meta property="og:image" content="assets/icon.png">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="index.html" class="brand">
+        <img src="assets/icon.png" alt="Hyper Glider 3D">
+        <span class="brand-title">HYPER GLIDER 3D</span>
+      </a>
+      <div class="nav-right">
+        <a href="privacy_ru.html" id="nav-privacy" class="nav-link hide-xs" data-ru="Политика" data-en="Privacy">Политика</a>
+        <a href="terms_ru.html" id="nav-terms" class="nav-link hide-xs" data-ru="Условия" data-en="Terms">Условия</a>
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" id="btn-ru">RU</button>
+          <button type="button" class="lang-btn" id="btn-en">EN</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container grow">
+    <section class="hero">
+      <div class="hero-icon-wrap">
+        <img src="assets/icon.png" alt="Hyper Glider 3D Icon" class="hero-icon">
+      </div>
+      <h1>HYPER GLIDER 3D</h1>
+      <p class="hero-subtitle"
+         data-ru="Космическая 3D экшен-аркада от 3-го лица: пилотируйте неоновый перехватчик сквозь пояса астероидов, включайте Овердрайв мульти-арсенала, сражайтесь с 3D-боссами и ныряйте сквозь Чёрные дыры в сверхсветовой Гипер-туннель."
+         data-en="Third-person 3D space action arcade: pilot a neon interceptor through asteroid belts, unleash Multi-Arsenal Overdrive, duel massive 3D bosses, and dive through Black Holes into the FTL Hyper-Tunnel.">
+        Космическая 3D экшен-аркада от 3-го лица: пилотируйте неоновый перехватчик сквозь пояса астероидов, включайте Овердрайв мульти-арсенала, сражайтесь с 3D-боссами и ныряйте сквозь Чёрные дыры в сверхсветовой Гипер-туннель.
+      </p>
+
+      <div class="pills">
+        <span class="pill" data-ru="4 режима игры" data-en="4 Game Modes">4 режима игры</span>
+        <span class="pill pill--emerald" data-ru="Мульти-арсенал и Дроны" data-en="Multi-Arsenal &amp; Drones">Мульти-арсенал и Дроны</span>
+        <span class="pill pill--violet" data-ru="Чёрные дыры • 3D-Боссы" data-en="Black Holes • 3D Bosses">Чёрные дыры • 3D-Боссы</span>
+        <span class="pill pill--gold" data-ru="100% Офлайн • Без рекламы" data-en="100% Offline • No Ads">100% Офлайн • Без рекламы</span>
+      </div>
+
+      <div class="hero-actions">
+        <a class="launch-btn" href="https://play.google.com/store/apps/details?id=com.youxy.hyperglider3d" target="_blank" rel="noopener noreferrer">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#ffffff" d="M3.61 1.814L13.793 12 3.61 22.186a1.75 1.75 0 0 1-.485-1.22V3.034c0-.468.18-.904.485-1.22zm10.89 10.89l2.707 2.707-11.59 6.743 8.883-9.45zm3.528-1.898l2.999 1.744c.96.558.96 1.83 0 2.388l-2.999 1.744-2.98-2.938 2.98-2.938zM5.617 1.846l11.59 6.743-2.707 2.707-8.883-9.45z"/>
+          </svg>
+          <span data-ru="В ПОЛЁТ • GOOGLE PLAY" data-en="LAUNCH • GOOGLE PLAY">В ПОЛЁТ • GOOGLE PLAY</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="shots-heading">
+      <h2 id="shots-heading" class="section-title" data-ru="Скриншоты" data-en="Screenshots">Скриншоты</h2>
+      <div class="shots-grid">
+        <figure class="shot-card" data-full="screenshots/shot_1_menu.png">
+          <img src="screenshots/shot_1_menu.png" alt="Hyper Glider 3D — Главное меню" loading="lazy">
+          <figcaption class="shot-caption" data-ru="Главное меню и 4 режима" data-en="Main Menu &amp; 4 Modes">Главное меню и 4 режима</figcaption>
+        </figure>
+        <figure class="shot-card" data-full="screenshots/shot_2_space_combat.png">
+          <img src="screenshots/shot_2_space_combat.png" alt="Hyper Glider 3D — Бой в космосе" loading="lazy">
+          <figcaption class="shot-caption" data-ru="Овердрайв и Гиперскорость" data-en="Overdrive &amp; Hyperspeed">Овердрайв и Гиперскорость</figcaption>
+        </figure>
+        <figure class="shot-card" data-full="screenshots/shot_3_boss_duel.png">
+          <img src="screenshots/shot_3_boss_duel.png" alt="Hyper Glider 3D — Битва с 3D-Боссом" loading="lazy">
+          <figcaption class="shot-caption" data-ru="Дуэль с 3D-Боссом «Ядро Омега»" data-en="Omega Core 3D Boss Duel">Дуэль с 3D-Боссом «Ядро Омега»</figcaption>
+        </figure>
+        <figure class="shot-card" data-full="screenshots/shot_4_black_hole.png">
+          <img src="screenshots/shot_4_black_hole.png" alt="Hyper Glider 3D — 3D Чёрная дыра" loading="lazy">
+          <figcaption class="shot-caption" data-ru="Горизонт событий Чёрной дыры" data-en="3D Black Hole Singularity">Горизонт событий Чёрной дыры</figcaption>
+        </figure>
+        <figure class="shot-card" data-full="screenshots/shot_5_hyper_tunnel.png">
+          <img src="screenshots/shot_5_hyper_tunnel.png" alt="Hyper Glider 3D — 3D Гипер-туннель" loading="lazy">
+          <figcaption class="shot-caption" data-ru="Сверхсветовой 3D Гипер-туннель" data-en="FTL 3D Hyper-Tunnel">Сверхсветовой 3D Гипер-туннель</figcaption>
+        </figure>
+        <figure class="shot-card" data-full="screenshots/shot_6_hangar.png">
+          <img src="screenshots/shot_6_hangar.png" alt="Hyper Glider 3D — Ангар 3D-апгрейдов" loading="lazy">
+          <figcaption class="shot-caption" data-ru="Ангар 3D-апгрейдов и корпусов" data-en="3D Hangar, Upgrades &amp; Hulls">Ангар 3D-апгрейдов и корпусов</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="features-grid">
+        <article class="feature-card">
+          <h3 data-ru="4 РЕЖИМА ВЫЛЕТА" data-en="4 FLIGHT MODES">4 РЕЖИМА ВЫЛЕТА</h3>
+          <p data-ru="«Космо-Рейд 3D» со сменой секторов и экзопланет со спутниками, скоростной «Гипер-Штурм 3D», непрерывная «Охота на Боссов» и трасса колец «Гипер-Слалом 3D»."
+             data-en="Classic Space Raid 3D across vibrant sectors and mooned exoplanets, high-intensity Hyper Assault 3D, non-stop Boss Rush, and precision Hyper Slalom 3D.">
+            «Космо-Рейд 3D» со сменой секторов и экзопланет со спутниками, скоростной «Гипер-Штурм 3D», непрерывная «Охота на Боссов» и трасса колец «Гипер-Слалом 3D».
+          </p>
+        </article>
+        <article class="feature-card">
+          <h3 data-ru="МУЛЬТИ-АРСЕНАЛ И 360°-БОЧКА" data-en="MULTI-ARSENAL &amp; 360° BARREL ROLL">МУЛЬТИ-АРСЕНАЛ И 360°-БОЧКА</h3>
+          <p data-ru="Тяжёлая плазма, пулемёт «Вулкан», квантовый 3D-лазер, самонаводящиеся ракеты и крыльевые дроны. Выполняйте 360°-Бочку, чтобы отражать вражескую плазму обратно в цель."
+             data-en="Combine Heavy Plasma, Vulcan cannons, Quantum 3D Laser, homing missiles, and wing drones. Trigger a 360° Barrel Roll to deflect enemy plasma bolts right back at attackers.">
+            Тяжёлая плазма, пулемёт «Вулкан», квантовый 3D-лазер, самонаводящиеся ракеты и крыльевые дроны. Выполняйте 360°-Бочку, чтобы отражать вражескую плазму обратно в цель.
+          </p>
+        </article>
+        <article class="feature-card">
+          <h3 data-ru="3D-БОССЫ И ЧЁРНЫЕ ДЫРЫ" data-en="3D BOSSES &amp; BLACK HOLES">3D-БОССЫ И ЧЁРНЫЕ ДЫРЫ</h3>
+          <p data-ru="Сражайтесь с 4 архетипами гигантских дредноутов с фазой Ярости и влетайте в гравитационную воронку Чёрной дыры для сверхсветового бонусного прорыва."
+             data-en="Battle 4 giant dreadnought archetypes with Enrage phases, then dive into gravitational Black Hole portals to ride the FTL crystal Hyper-Tunnel.">
+            Сражайтесь с 4 архетипами гигантских дредноутов с фазой Ярости и влетайте в гравитационную воронку Чёрной дыры для сверхсветового бонусного прорыва.
+          </p>
+        </article>
+        <article class="feature-card">
+          <h3 data-ru="3D-АНГАР И ЧЕСТНЫЙ ОФЛАЙН" data-en="3D HANGAR &amp; PURE OFFLINE">3D-АНГАР И ЧЕСТНЫЙ ОФЛАЙН</h3>
+          <p data-ru="Прокачивайте 5 бортовых систем, бесконечный Оверклок реактора и 4 уникальных 3D-корпуса. Никакой рекламы, интернета, трекеров и встроенных покупок."
+             data-en="Upgrade 5 ship systems, endless Reactor Overclock, and 4 distinct 3D hulls with combat perks. Zero ads, zero trackers, no internet required, and no in-app purchases.">
+            Прокачивайте 5 бортовых систем, бесконечный Оверклок реактора и 4 уникальных 3D-корпуса. Никакой рекламы, интернета, трекеров и встроенных покупок.
+          </p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <nav class="footer-links" aria-label="Legal">
+        <a href="privacy_ru.html" id="foot-privacy" data-ru="Политика конфиденциальности" data-en="Privacy Policy">Политика конфиденциальности</a>
+        <a href="terms_ru.html" id="foot-terms" data-ru="Условия использования" data-en="Terms of Use">Условия использования</a>
+      </nav>
+      <p class="footer-dev">
+        <span data-ru="Разработчик: Моисеев Дмитрий" data-en="Developer: Dmitriy Moiseev">Разработчик: Моисеев Дмитрий</span> · <a href="mailto:youxygame@gmail.com">youxygame@gmail.com</a>
+      </p>
+      <p class="footer-copy"
+         data-ru="© 2026 Моисеев Дмитрий. Все права защищены."
+         data-en="© 2026 Dmitriy Moiseev. All rights reserved.">© 2026 Моисеев Дмитрий. Все права защищены.</p>
+    </div>
+  </footer>
+
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <img src="" alt="Screenshot preview" id="lightbox-img">
+    <div class="lightbox-caption" id="lightbox-cap"></div>
+  </div>
+
+  <script>
+    (function () {
+      const btnRu = document.getElementById("btn-ru");
+      const btnEn = document.getElementById("btn-en");
+      const navPrivacy = document.getElementById("nav-privacy");
+      const navTerms = document.getElementById("nav-terms");
+      const footPrivacy = document.getElementById("foot-privacy");
+      const footTerms = document.getElementById("foot-terms");
+
+      function setLang(lang) {
+        const isEn = lang === "en";
+        document.documentElement.lang = isEn ? "en" : "ru";
+        document.title = isEn
+          ? "Hyper Glider 3D — 3D Space Action Arcade"
+          : "Hyper Glider 3D — Космическая 3D экшен-аркада";
+        btnRu.classList.toggle("active", !isEn);
+        btnEn.classList.toggle("active", isEn);
+
+        const pHref = isEn ? "privacy_en.html" : "privacy_ru.html";
+        const tHref = isEn ? "terms_en.html" : "terms_ru.html";
+        navPrivacy.href = pHref;
+        footPrivacy.href = pHref;
+        navTerms.href = tHref;
+        footTerms.href = tHref;
+
+        document.querySelectorAll("[data-ru]").forEach(function (el) {
+          el.textContent = isEn ? el.getAttribute("data-en") : el.getAttribute("data-ru");
+        });
+        try { localStorage.setItem("hg3d_lang", isEn ? "en" : "ru"); } catch (_) {}
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const qLang = (params.get("lang") || "").toLowerCase();
+      let initial = "ru";
+      if (qLang === "en" || qLang === "ru") {
+        initial = qLang;
+      } else {
+        try {
+          const saved = localStorage.getItem("hg3d_lang");
+          if (saved === "en" || saved === "ru") {
+            initial = saved;
+          } else if (!(navigator.language || "ru").toLowerCase().startsWith("ru")) {
+            initial = "en";
+          }
+        } catch (_) {}
+      }
+      setLang(initial);
+
+      btnRu.addEventListener("click", function () { setLang("ru"); });
+      btnEn.addEventListener("click", function () { setLang("en"); });
+
+      const lb = document.getElementById("lightbox");
+      const lbImg = document.getElementById("lightbox-img");
+      const lbCap = document.getElementById("lightbox-cap");
+      document.querySelectorAll(".shot-card").forEach(function (card) {
+        card.addEventListener("click", function () {
+          const cap = card.querySelector(".shot-caption");
+          lbImg.src = card.getAttribute("data-full");
+          lbCap.textContent = cap ? cap.textContent : "";
+          lb.classList.add("open");
+        });
+      });
+      lb.addEventListener("click", function () { lb.classList.remove("open"); });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") lb.classList.remove("open");
+      });
+    })();
+  </script>
+</body>
+</html>
