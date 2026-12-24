@@ -429,36 +429,85 @@ func _setup_hyper_tunnel() -> void:
 	_tunnel_accretion_disk_inst.rotation_degrees = Vector3(76.0, 11.0, -8.0)
 	_tunnel_singularity_root.add_child(_tunnel_accretion_disk_inst)
 
-	# 5 очень тонких и мягких ориентирных колец внутри Гипер-туннеля (без нагрузки на глаза)
+	# 6 рельефных 3D-арок Гипер-туннеля с внутренними пилонами (создают выразительный архитектурный ритм стен!)
 	_tunnel_rings_root = Node3D.new()
 	_tunnel_rings_root.visible = false
 	add_child(_tunnel_rings_root)
 
-	var torus_mesh := TorusMesh.new()
-	torus_mesh.inner_radius = 13.75
-	torus_mesh.outer_radius = 13.98
-	torus_mesh.rings = 32
-	torus_mesh.ring_segments = 10
+	var arch_mesh: ArrayMesh = _build_tunnel_arch_mesh()
 
-	for i: int in range(5):
+	for i: int in range(6):
 		var ring_inst := MeshInstance3D.new()
-		ring_inst.mesh = torus_mesh
+		ring_inst.mesh = arch_mesh
 		var r_mat := StandardMaterial3D.new()
 		r_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		r_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		r_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		r_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		r_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		r_mat.render_priority = -1
 		var hue: float = fmod(0.52 + float(i) * 0.08, 1.0)
-		var base_col := Color.from_hsv(hue, 0.65, 0.85, 0.16)
+		var base_col := Color.from_hsv(hue, 0.62, 0.96, 0.40)
 		r_mat.albedo_color = base_col
 		ring_inst.material_override = r_mat
-		ring_inst.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		ring_inst.position = Vector3(0.0, 0.0, -24.0 - float(i) * 34.0)
+		ring_inst.rotation = Vector3(0.0, 0.0, float(i) * 0.35)
+		ring_inst.position = Vector3(0.0, 0.0, -20.0 - float(i) * 28.5)
 		_tunnel_rings_root.add_child(ring_inst)
 		_tunnel_ring_nodes.append(ring_inst)
 		_tunnel_ring_mats.append(r_mat)
 		_tunnel_ring_base_colors.append(base_col)
+
+
+func _build_tunnel_arch_mesh() -> ArrayMesh:
+	# Строим 32-сегментную гранёную арку в плоскости XY + 6 внутренних sci-fi рёбер-пилонов (1 draw call на всю арку!)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs: int = 32
+	var r_in: float = 13.52
+	var r_mid: float = 13.84
+	var r_out: float = 14.16
+	var hz: float = 0.24
+
+	for i: int in range(segs):
+		var a0: float = float(i) * TAU / float(segs)
+		var a1: float = float(i + 1) * TAU / float(segs)
+		var d0 := Vector2(cos(a0), sin(a0))
+		var d1 := Vector2(cos(a1), sin(a1))
+
+		var p0_in := Vector3(d0.x * r_in, d0.y * r_in, 0.0)
+		var p1_in := Vector3(d1.x * r_in, d1.y * r_in, 0.0)
+		var p0_front := Vector3(d0.x * r_mid, d0.y * r_mid, hz)
+		var p1_front := Vector3(d1.x * r_mid, d1.y * r_mid, hz)
+		var p0_back := Vector3(d0.x * r_mid, d0.y * r_mid, -hz)
+		var p1_back := Vector3(d1.x * r_mid, d1.y * r_mid, -hz)
+		var p0_out := Vector3(d0.x * r_out, d0.y * r_out, 0.0)
+		var p1_out := Vector3(d1.x * r_out, d1.y * r_out, 0.0)
+
+		# Фронтальная и внутренняя скошенные грани арки
+		st.add_vertex(p0_in); st.add_vertex(p1_in); st.add_vertex(p1_front)
+		st.add_vertex(p0_in); st.add_vertex(p1_front); st.add_vertex(p0_front)
+		st.add_vertex(p0_front); st.add_vertex(p1_front); st.add_vertex(p1_out)
+		st.add_vertex(p0_front); st.add_vertex(p1_out); st.add_vertex(p0_out)
+		st.add_vertex(p0_in); st.add_vertex(p1_back); st.add_vertex(p1_in)
+		st.add_vertex(p0_in); st.add_vertex(p0_back); st.add_vertex(p1_back)
+
+	# 6 выступающих внутрь направляющих клиньев ускорителя
+	for k: int in range(6):
+		var ak: float = float(k) * TAU / 6.0
+		var dir := Vector2(cos(ak), sin(ak))
+		var tang := Vector2(-dir.y, dir.x)
+		var base_l := Vector3(dir.x * 13.62 - tang.x * 0.36, dir.y * 13.62 - tang.y * 0.36, 0.0)
+		var base_r := Vector3(dir.x * 13.62 + tang.x * 0.36, dir.y * 13.62 + tang.y * 0.36, 0.0)
+		var base_f := Vector3(dir.x * 13.56, dir.y * 13.56, 0.44)
+		var base_b := Vector3(dir.x * 13.56, dir.y * 13.56, -0.44)
+		var tip := Vector3(dir.x * 12.18, dir.y * 12.18, 0.0)
+
+		st.add_vertex(base_l); st.add_vertex(base_f); st.add_vertex(tip)
+		st.add_vertex(base_f); st.add_vertex(base_r); st.add_vertex(tip)
+		st.add_vertex(base_r); st.add_vertex(base_b); st.add_vertex(tip)
+		st.add_vertex(base_b); st.add_vertex(base_l); st.add_vertex(tip)
+
+	return st.commit()
 
 
 func _setup_distant_planets() -> void:
@@ -592,6 +641,7 @@ func set_high_quality_mode(enabled: bool) -> void:
 
 func set_sector_palette(sector_idx: int) -> void:
 	_sector_index = posmod(sector_idx, SECTOR_PALETTES.size())
+	SpaceEntity3D.current_sector_index = _sector_index
 	var pal: Dictionary = SECTOR_PALETTES[_sector_index]
 	if _sky_mat != null:
 		_sky_mat.set_shader_parameter("nebula_color_a", pal["neb_a"])
@@ -614,8 +664,14 @@ func set_sector_palette(sector_idx: int) -> void:
 		if _moon_ring_inst != null:
 			_moon_ring_inst.rotation_degrees = Vector3(66.0, -22.0 * flip_x, 16.0 * flip_x)
 	if _hyper_tunnel_mat != null:
-		_hyper_tunnel_mat.set_shader_parameter("primary_color", Color(pal["core"]).darkened(0.18))
-		_hyper_tunnel_mat.set_shader_parameter("secondary_color", Color(pal["neb_b"]).lightened(0.22))
+		_hyper_tunnel_mat.set_shader_parameter("wall_style", _sector_index)
+		_hyper_tunnel_mat.set_shader_parameter("primary_color", Color(pal["core"]).darkened(0.12))
+		_hyper_tunnel_mat.set_shader_parameter("secondary_color", Color(pal["neb_b"]).lightened(0.28))
+	for r_i: int in range(_tunnel_ring_base_colors.size()):
+		var arch_c: Color = Color(pal["core"]).lightened(0.18) if (r_i % 2 == 0) else Color(pal["neb_b"]).lightened(0.46)
+		_tunnel_ring_base_colors[r_i] = Color(arch_c.r, arch_c.g, arch_c.b, 0.42)
+		if r_i < _tunnel_ring_mats.size() and _tunnel_ring_mats[r_i] != null:
+			_tunnel_ring_mats[r_i].albedo_color = _tunnel_ring_base_colors[r_i]
 	if _tunnel_singularity_mat != null:
 		_tunnel_singularity_mat.set_shader_parameter("rim_color_a", Color(pal["core"]))
 		_tunnel_singularity_mat.set_shader_parameter("rim_color_b", Color(pal["neb_b"]).lightened(0.32))
@@ -693,7 +749,8 @@ func get_current_sector_name() -> String:
 
 
 func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_tunnel: bool) -> void:
-	var target_tunnel: float = 1.0 if is_tunnel else (0.35 if is_hyper else 0.0)
+	# Цилиндрический 3D Гипер-туннель включается строго внутри Чёрной дыры (в открытой Гиперскорости космос и планеты остаются кристально чистыми!)
+	var target_tunnel: float = 1.0 if is_tunnel else 0.0
 	_tunnel_blend = move_toward(_tunnel_blend, target_tunnel, delta * 2.2)
 
 	var target_singularity: float = 1.0 if is_tunnel else 0.0
@@ -727,19 +784,20 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 				_tunnel_accretion_disk_inst.rotation.z += delta * 0.24
 
 	if _tunnel_rings_root != null:
-		_tunnel_rings_root.visible = is_tunnel or _tunnel_blend > 0.45
+		_tunnel_rings_root.visible = is_tunnel or _tunnel_blend > 0.25
 		if _tunnel_rings_root.visible:
-			var ring_speed: float = forward_speed * 0.95
+			var ring_speed: float = forward_speed * 0.98
 			for i: int in range(_tunnel_ring_nodes.size()):
 				var rn: MeshInstance3D = _tunnel_ring_nodes[i]
 				rn.position.z += ring_speed * delta
 				if rn.position.z > 14.0:
-					rn.position.z -= 170.0
-				# Согласуем радиус и прозрачность колец с гравитационной воронкой туннеля (строго перпендикулярно оси Z)
+					rn.position.z -= 171.0
+				# Согласуем радиус и прозрачность 3D-арок с гравитационной воронкой туннеля (в плоскости XY)
 				var depth_t: float = clampf((23.0 - rn.position.z) / 210.0, 0.0, 1.0)
 				var funnel: float = smoothstep(0.38, 1.0, depth_t)
 				var r_scale: float = lerpf(1.0, 0.56, funnel * funnel)
-				rn.scale = Vector3(r_scale, 1.0, r_scale)
+				rn.scale = Vector3(r_scale, r_scale, 1.0)
+				rn.rotation.z += delta * (0.26 if i % 2 == 0 else -0.20)
 				var far_fade: float = clampf((rn.position.z + 168.0) / 48.0, 0.0, 1.0)
 				var near_fade: float = clampf((14.0 - rn.position.z) / 18.0, 0.0, 1.0)
 				var base_c: Color = _tunnel_ring_base_colors[i]

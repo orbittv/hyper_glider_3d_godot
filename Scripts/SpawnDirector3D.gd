@@ -87,15 +87,18 @@ func update_spawning(
 		if _pattern_timer <= 0.0:
 			_pattern_timer = randf_range(7.4, 10.4) / pattern_intensity
 			_meteor_timer = maxf(_meteor_timer, 1.15)
-			var pat: int = randi() % 4
+			var pat_count: int = 5 if wave_num >= 2 else 4
+			var pat: int = randi() % pat_count
 			if pat == 0:
 				_spawn_meteor_ring_gate(entities_root, wave_num, forward_speed)
 			elif pat == 1:
 				_spawn_diagonal_asteroid_wall(entities_root, wave_num, forward_speed)
 			elif pat == 2:
 				_spawn_plasma_cluster(entities_root, wave_num, forward_speed)
-			else:
+			elif pat == 3:
 				_spawn_interceptor_squadron(entities_root, wave_num, forward_speed)
+			else:
+				_spawn_laser_barrier_gate(entities_root, wave_num, forward_speed)
 
 	# 3. Энергетические сферы и капсулы вооружения (щедро держат боевой ритм и арсенал в тонусе!)
 	_orb_timer -= delta
@@ -247,6 +250,46 @@ func _spawn_interceptor_squadron(entities_root: Node3D, wave_num: int, forward_s
 			1.75,
 			wave_num
 		)
+
+
+func _spawn_laser_barrier_gate(entities_root: Node3D, wave_num: int, forward_speed: float) -> void:
+	var cx: float = randf_range(-2.5, 2.5)
+	var cy: float = randf_range(-1.3, 1.9)
+	var half_span: float = randf_range(2.85, 3.35)
+
+	var gate := SpaceEntity3D.new()
+	entities_root.add_child(gate)
+	gate.setup_entity(SpaceEntity3D.Kind.LASER_BARRIER_GATE, Vector3(cx, cy, SPAWN_Z), forward_speed, half_span, wave_num)
+
+	# Награда на безопасной траектории облёта (или за прорыв 360°-Бочкой / снос пилона!)
+	var perp := Vector2(-sin(gate.barrier_angle), cos(gate.barrier_angle))
+	var side_s: float = -1.0 if (cy > 0.4 and perp.y > 0.0) else 1.0
+	var bonus_pos := Vector3(
+		clampf(cx + perp.x * 2.35 * side_s, -5.6, 5.6),
+		clampf(cy + perp.y * 2.35 * side_s, -3.2, 3.6),
+		SPAWN_Z - 2.5
+	)
+	var reward_orb := SpaceEntity3D.new()
+	entities_root.add_child(reward_orb)
+	var r_kind: SpaceEntity3D.Kind = _pick_weapon_or_hyper_kind() if randf() < 0.55 else SpaceEntity3D.Kind.ORB_HYPER_CORE
+	reward_orb.setup_entity(r_kind, bonus_pos, forward_speed, 1.15, wave_num)
+
+	# На волнах 8+ иногда выстраивается двойной встречный лазерный шлюз (шикана)
+	if wave_num >= 8 and randf() < 0.38:
+		var gate2 := SpaceEntity3D.new()
+		entities_root.add_child(gate2)
+		gate2.setup_entity(
+			SpaceEntity3D.Kind.LASER_BARRIER_GATE,
+			Vector3(clampf(-cx, -2.6, 2.6), clampf(-cy * 0.7, -1.5, 1.8), SPAWN_Z - 23.0),
+			forward_speed,
+			half_span,
+			wave_num
+		)
+		gate2.barrier_angle = gate.barrier_angle + PI * 0.5
+		if gate2.get_child_count() > 0:
+			var vr := gate2.get_child(0) as Node3D
+			if vr != null:
+				vr.rotation.z = gate2.barrier_angle
 
 
 func spawn_boss_3d(entities_root: Node3D, wave_num: int, forward_speed: float, override_boss_index: int = -1) -> SpaceEntity3D:

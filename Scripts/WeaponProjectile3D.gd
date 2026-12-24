@@ -374,7 +374,8 @@ func update_projectile(delta: float) -> bool:
 
 	if kind == Kind.HOMING_MISSILE:
 		if is_instance_valid(target_entity) and target_entity.is_inside_tree() and not target_entity.is_queued_for_deletion():
-			var to_target: Vector3 = target_entity.global_position - global_position
+			var aim_pt: Vector3 = (target_entity.call("get_aim_target_position", global_position) as Vector3) if target_entity.has_method("get_aim_target_position") else target_entity.global_position
+			var to_target: Vector3 = aim_pt - global_position
 			if to_target.length_squared() > 0.25:
 				var desired_dir: Vector3 = to_target.normalized()
 				var current_speed: float = maxf(velocity.length(), 92.0)

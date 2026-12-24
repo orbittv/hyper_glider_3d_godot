@@ -23,7 +23,8 @@ enum Kind {
 	BLACK_HOLE_PORTAL,
 	ENEMY_INTERCEPTOR,
 	ENEMY_SNIPER_3D,
-	ENEMY_BOSS_3D
+	ENEMY_BOSS_3D,
+	LASER_BARRIER_GATE
 }
 
 enum BossArchetype {
@@ -56,6 +57,9 @@ var attack_counter: int = 0
 var is_boss_minion: bool = false
 var sniper_aim_pos: Vector3 = Vector3.ZERO
 var boss_aim_points: Array[Vector3] = []
+var barrier_half_span: float = 3.20
+var barrier_angle: float = 0.0
+var barrier_rot_vel: float = 0.0
 
 const BOSS_WARP_DURATION: float = 0.68
 
@@ -75,12 +79,15 @@ var _base_rock_mat: Material
 
 # Статический кэш процедурно сгенерированных 3D-скал и материалов
 static var high_detail_geometry: bool = true
+static var current_sector_index: int = 0
 static var _rock_meshes_low: Array[ArrayMesh] = []
 static var _rock_meshes_high: Array[ArrayMesh] = []
 static var _crystal_meshes_low: Array[ArrayMesh] = []
 static var _crystal_meshes_high: Array[ArrayMesh] = []
 static var _mat_rock_brown: ShaderMaterial
 static var _mat_rock_slate: ShaderMaterial
+static var _mat_rock_ice_basalt: ShaderMaterial
+static var _mat_rock_obsidian_ore: ShaderMaterial
 static var _mat_rock_crystal: ShaderMaterial
 static var _mat_rock_bomb_green: ShaderMaterial
 static var _mat_rock_bomb_gold: ShaderMaterial
@@ -100,18 +107,24 @@ static var _mat_quantum_crystal: StandardMaterial3D
 static var _mat_gold_crystal: StandardMaterial3D
 static var _mat_sniper_hull: ShaderMaterial
 static var _mat_sniper_sight: ShaderMaterial
+static var _mat_barrier_beam: ShaderMaterial
 static var _mat_boost_ring: StandardMaterial3D
+static var _mat_boost_portal: StandardMaterial3D
 static var _orb_materials: Dictionary = {}
 static var _orb_colors_map: Dictionary = {}
 
 static var _orb_sphere_mesh: SphereMesh
 static var _orb_ring_mesh: TorusMesh
 static var _boost_torus_mesh: TorusMesh
+static var _boost_portal_mesh: CylinderMesh
+static var _boost_pylon_mesh: ArrayMesh
 static var _sniper_sight_mesh: CylinderMesh
+static var _barrier_pylon_mesh: ArrayMesh
+static var _barrier_beam_mesh: CylinderMesh
 static var _crystal_octa_mesh: ArrayMesh
 static var _bh_void_mesh: SphereMesh
 static var _bh_disk_mesh: QuadMesh
-static var _enemy_wing_mesh: BoxMesh
+static var _carrier_shield_pod_mesh: ArrayMesh
 
 const WEAPON_ORB_KINDS: Array[Kind] = [
 	Kind.ORB_WEAPON_PLASMA,
@@ -145,6 +158,8 @@ static func clear_static_caches() -> void:
 	_orb_colors_map.clear()
 	_mat_rock_brown = null
 	_mat_rock_slate = null
+	_mat_rock_ice_basalt = null
+	_mat_rock_obsidian_ore = null
 	_mat_rock_crystal = null
 	_mat_rock_bomb_green = null
 	_mat_rock_bomb_gold = null
@@ -164,15 +179,21 @@ static func clear_static_caches() -> void:
 	_mat_gold_crystal = null
 	_mat_sniper_hull = null
 	_mat_sniper_sight = null
+	_mat_barrier_beam = null
 	_mat_boost_ring = null
+	_mat_boost_portal = null
 	_orb_sphere_mesh = null
 	_orb_ring_mesh = null
 	_boost_torus_mesh = null
+	_boost_portal_mesh = null
+	_boost_pylon_mesh = null
 	_sniper_sight_mesh = null
+	_barrier_pylon_mesh = null
+	_barrier_beam_mesh = null
 	_crystal_octa_mesh = null
 	_bh_void_mesh = null
 	_bh_disk_mesh = null
-	_enemy_wing_mesh = null
+	_carrier_shield_pod_mesh = null
 
 
 static func warm_up_assets() -> void:
@@ -185,6 +206,8 @@ static func build_shader_warmup_cluster() -> Node3D:
 	var mats: Array[Material] = [
 		_mat_rock_brown,
 		_mat_rock_slate,
+		_mat_rock_ice_basalt,
+		_mat_rock_obsidian_ore,
 		_mat_rock_crystal,
 		_mat_rock_bomb_green,
 		_mat_rock_bomb_gold,
@@ -194,7 +217,9 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_enemy_hull,
 		_mat_sniper_hull,
 		_mat_sniper_sight,
+		_mat_barrier_beam,
 		_mat_boost_ring,
+		_mat_boost_portal,
 		_mat_boss_carrier_hull,
 		_mat_boss_omega_hull,
 		_mat_hit_flash,
@@ -248,6 +273,26 @@ static func _ensure_shared_assets() -> void:
 	_mat_rock_slate.set_shader_parameter("crack_intensity", 0.0)
 	_mat_rock_slate.set_shader_parameter("metallic_val", 0.34)
 	_mat_rock_slate.set_shader_parameter("roughness_val", 0.68)
+
+	_mat_rock_ice_basalt = ShaderMaterial.new()
+	_mat_rock_ice_basalt.shader = rock_shader
+	_mat_rock_ice_basalt.set_shader_parameter("base_rock_color", Color(0.14, 0.26, 0.38))
+	_mat_rock_ice_basalt.set_shader_parameter("ridge_color", Color(0.72, 0.90, 1.0))
+	_mat_rock_ice_basalt.set_shader_parameter("rim_color", Color(0.36, 0.96, 1.0))
+	_mat_rock_ice_basalt.set_shader_parameter("crack_color", Color(0.24, 0.92, 1.0))
+	_mat_rock_ice_basalt.set_shader_parameter("crack_intensity", 0.16)
+	_mat_rock_ice_basalt.set_shader_parameter("metallic_val", 0.42)
+	_mat_rock_ice_basalt.set_shader_parameter("roughness_val", 0.52)
+
+	_mat_rock_obsidian_ore = ShaderMaterial.new()
+	_mat_rock_obsidian_ore.shader = rock_shader
+	_mat_rock_obsidian_ore.set_shader_parameter("base_rock_color", Color(0.17, 0.13, 0.19))
+	_mat_rock_obsidian_ore.set_shader_parameter("ridge_color", Color(0.74, 0.52, 0.34))
+	_mat_rock_obsidian_ore.set_shader_parameter("rim_color", Color(1.0, 0.48, 0.36))
+	_mat_rock_obsidian_ore.set_shader_parameter("crack_color", Color(1.0, 0.42, 0.18))
+	_mat_rock_obsidian_ore.set_shader_parameter("crack_intensity", 0.28)
+	_mat_rock_obsidian_ore.set_shader_parameter("metallic_val", 0.56)
+	_mat_rock_obsidian_ore.set_shader_parameter("roughness_val", 0.56)
 
 	_mat_rock_crystal = ShaderMaterial.new()
 	_mat_rock_crystal.shader = rock_shader
@@ -340,8 +385,9 @@ static func _ensure_shared_assets() -> void:
 	_bh_disk_mesh = QuadMesh.new()
 	_bh_disk_mesh.size = Vector2(17.6, 17.6)
 
-	_enemy_wing_mesh = BoxMesh.new()
-	_enemy_wing_mesh.size = Vector3(3.1, 0.12, 0.95)
+	_carrier_shield_pod_mesh = _generate_faceted_prism_pod_mesh(0.52, 1.38, 0.32)
+	_boost_pylon_mesh = _generate_faceted_prism_pod_mesh(0.42, 0.64, 0.54)
+	_barrier_pylon_mesh = _generate_faceted_prism_pod_mesh(0.62, 1.05, 0.78)
 
 	_mat_enemy_hull = ShaderMaterial.new()
 	_mat_enemy_hull.shader = armor_shader
@@ -410,10 +456,17 @@ static func _ensure_shared_assets() -> void:
 	_mat_sniper_hull.set_shader_parameter("roughness_val", 0.20)
 
 	_mat_sniper_sight = ShaderMaterial.new()
-	_mat_sniper_sight.shader = load("res://Shaders/LaserBeam3D.gdshader") as Shader
+	var beam_shader := load("res://Shaders/LaserBeam3D.gdshader") as Shader
+	_mat_sniper_sight.shader = beam_shader
 	_mat_sniper_sight.set_shader_parameter("beam_color", Color(1.0, 0.16, 0.48, 0.84))
 	_mat_sniper_sight.set_shader_parameter("core_power", 4.2)
 	_mat_sniper_sight.set_shader_parameter("pulse_speed", 16.0)
+
+	_mat_barrier_beam = ShaderMaterial.new()
+	_mat_barrier_beam.shader = beam_shader
+	_mat_barrier_beam.set_shader_parameter("beam_color", Color(1.0, 0.26, 0.44, 0.96))
+	_mat_barrier_beam.set_shader_parameter("core_power", 3.2)
+	_mat_barrier_beam.set_shader_parameter("pulse_speed", 22.0)
 
 	_mat_boost_ring = StandardMaterial3D.new()
 	_mat_boost_ring.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -421,11 +474,24 @@ static func _ensure_shared_assets() -> void:
 	_mat_boost_ring.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	_mat_boost_ring.albedo_color = Color(0.24, 1.0, 0.78, 0.82)
 
+	_mat_boost_portal = StandardMaterial3D.new()
+	_mat_boost_portal.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_boost_portal.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_mat_boost_portal.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_mat_boost_portal.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_boost_portal.albedo_color = Color(0.20, 0.96, 0.84, 0.11)
+
 	_boost_torus_mesh = TorusMesh.new()
 	_boost_torus_mesh.inner_radius = 2.85
 	_boost_torus_mesh.outer_radius = 3.18
 	_boost_torus_mesh.rings = 28
 	_boost_torus_mesh.ring_segments = 10
+
+	_boost_portal_mesh = CylinderMesh.new()
+	_boost_portal_mesh.top_radius = 2.82
+	_boost_portal_mesh.bottom_radius = 2.82
+	_boost_portal_mesh.height = 0.04
+	_boost_portal_mesh.radial_segments = 24
 
 	_sniper_sight_mesh = CylinderMesh.new()
 	_sniper_sight_mesh.top_radius = 0.08
@@ -434,6 +500,14 @@ static func _ensure_shared_assets() -> void:
 	_sniper_sight_mesh.radial_segments = 8
 	_sniper_sight_mesh.cap_top = false
 	_sniper_sight_mesh.cap_bottom = false
+
+	_barrier_beam_mesh = CylinderMesh.new()
+	_barrier_beam_mesh.top_radius = 0.34
+	_barrier_beam_mesh.bottom_radius = 0.34
+	_barrier_beam_mesh.height = 1.0
+	_barrier_beam_mesh.radial_segments = 10
+	_barrier_beam_mesh.cap_top = false
+	_barrier_beam_mesh.cap_bottom = false
 
 	_orb_colors_map = {
 		Kind.ORB_ENERGY: Color(0.20, 0.92, 1.0, 0.95),
@@ -485,6 +559,31 @@ static func _generate_octahedron_crystal_mesh() -> ArrayMesh:
 		st.add_vertex(b)
 		st.set_normal(n_bot)
 		st.add_vertex(a)
+	return st.commit()
+
+
+static func _generate_faceted_prism_pod_mesh(rx: float, ry: float, rz: float) -> ArrayMesh:
+	# Гранёный 6-угольный sci-fi броне-модуль со скошенными вершинами (для пилонов барьеров, колец и щитов Босса)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top := Vector3(0.0, ry, 0.0)
+	var bot := Vector3(0.0, -ry, 0.0)
+	var waist_hi: Array[Vector3] = []
+	var waist_lo: Array[Vector3] = []
+	var sides: int = 6
+	for i: int in range(sides):
+		var a: float = float(i) * TAU / float(sides)
+		var px: float = cos(a) * rx
+		var pz: float = sin(a) * rz
+		waist_hi.append(Vector3(px, ry * 0.46, pz))
+		waist_lo.append(Vector3(px, -ry * 0.46, pz))
+	var c_white := Color.WHITE
+	for i: int in range(sides):
+		var j: int = (i + 1) % sides
+		_add_outward_tri(st, top, waist_hi[i], waist_hi[j], c_white, c_white, c_white, Vector3.ZERO)
+		_add_outward_tri(st, waist_hi[i], waist_lo[i], waist_hi[j], c_white, c_white, c_white, Vector3.ZERO)
+		_add_outward_tri(st, waist_hi[j], waist_lo[i], waist_lo[j], c_white, c_white, c_white, Vector3.ZERO)
+		_add_outward_tri(st, bot, waist_lo[j], waist_lo[i], c_white, c_white, c_white, Vector3.ZERO)
 	return st.commit()
 
 
@@ -791,6 +890,17 @@ func setup_entity(
 			velocity = Vector3(0.0, 0.0, forward_vel_z * 0.96)
 			score_value = 180
 			_build_boost_ring_visual()
+		Kind.LASER_BARRIER_GATE:
+			barrier_half_span = clampf(scale_radius, 2.55, 3.55)
+			radius = barrier_half_span
+			max_hp = 36.0 * hp_wave_mult
+			hp = max_hp
+			score_value = 240
+			velocity = Vector3(0.0, 0.0, forward_vel_z * 0.94)
+			var angle_presets: Array[float] = [0.0, 0.56, -0.56, PI * 0.5]
+			barrier_angle = angle_presets[randi() % angle_presets.size()]
+			barrier_rot_vel = (0.44 if randi() % 2 == 0 else -0.44) if (wave_num >= 6 and randf() < 0.36) else 0.0
+			_build_laser_barrier_visual()
 		Kind.ENEMY_BOSS_3D:
 			var boss_idx: int = override_boss_index if override_boss_index >= 0 else maxi(0, (wave_num / 3) - 1)
 			boss_tier = 1 + (boss_idx / 4)
@@ -872,10 +982,18 @@ func _build_meteor_visual(variant_type: int) -> void:
 		_base_rock_mat = _mat_rock_bomb_gold
 	elif variant_type == 3:
 		_base_rock_mat = _mat_rock_crystal
-	elif randi() % 2 == 0:
-		_base_rock_mat = _mat_rock_brown
 	else:
-		_base_rock_mat = _mat_rock_slate
+		# Привязка пород астероидов к текущему сектору космоса (ледяной базальт, сланец, бурый хондрит, обсидиановая руда)
+		var sec: int = posmod(current_sector_index, 4)
+		var pick: int = randi() % 3
+		if sec == 0:
+			_base_rock_mat = _mat_rock_ice_basalt if pick < 2 else _mat_rock_slate
+		elif sec == 1:
+			_base_rock_mat = _mat_rock_slate if pick == 0 else (_mat_rock_ice_basalt if pick == 1 else _mat_rock_brown)
+		elif sec == 2:
+			_base_rock_mat = _mat_rock_obsidian_ore if pick < 2 else _mat_rock_brown
+		else:
+			_base_rock_mat = _mat_rock_obsidian_ore if pick == 0 else (_mat_rock_brown if pick == 1 else _mat_rock_ice_basalt)
 
 	_rock_mesh_inst.material_override = _base_rock_mat
 	_visual_root.add_child(_rock_mesh_inst)
@@ -940,6 +1058,32 @@ func set_crystal_tier(val: int) -> void:
 func _build_boost_ring_visual() -> void:
 	_ring_inst = _add_mesh_part(_visual_root, _boost_torus_mesh, _mat_boost_ring, Vector3.ZERO, Vector3.ONE, Vector3(90.0, 0.0, 0.0))
 	_add_mesh_part(_visual_root, _boost_torus_mesh, _mat_gold_crystal, Vector3.ZERO, Vector3.ONE * 0.88, Vector3(90.0, 0.0, 0.0))
+	_add_mesh_part(_visual_root, _boost_portal_mesh, _mat_boost_portal, Vector3.ZERO, Vector3.ONE, Vector3(90.0, 0.0, 0.0))
+	# 4 гранёных sci-fi пилона-генератора по периметру Кольца Ускорения
+	for p_i: int in range(4):
+		var ang: float = float(p_i) * (PI * 0.5) + PI * 0.25
+		var p_pos := Vector3(cos(ang) * 3.16, sin(ang) * 3.16, 0.0)
+		var pylon: MeshInstance3D = _add_mesh_part(_visual_root, _boost_pylon_mesh, _mat_sniper_hull, p_pos)
+		pylon.rotation.z = ang + PI * 0.5
+		var tip_pos := Vector3(cos(ang) * 2.66, sin(ang) * 2.66, 0.0)
+		_add_mesh_part(_visual_root, _crystal_octa_mesh, _mat_quantum_crystal, tip_pos, Vector3.ONE * 0.28, Vector3(0.0, 0.0, rad_to_deg(ang)))
+
+
+func _build_laser_barrier_visual() -> void:
+	_base_rock_mat = _mat_boss_omega_hull
+	_visual_root.rotation.z = barrier_angle
+	# Два бронированных 3D пилона-излучателя по краям и мощный плазменный луч-стенка между ними
+	for s_i: int in range(2):
+		var side_s: float = -1.0 if s_i == 0 else 1.0
+		var p_pos := Vector3(side_s * barrier_half_span, 0.0, 0.0)
+		var pylon_mi: MeshInstance3D = _add_mesh_part(_visual_root, _barrier_pylon_mesh, _mat_boss_omega_hull, p_pos, Vector3.ONE, Vector3(0.0, 0.0, side_s * 90.0))
+		if s_i == 0:
+			_rock_mesh_inst = pylon_mi
+		_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3(side_s * (barrier_half_span - 0.35), 0.0, 0.0), Vector3.ONE * 0.78, Vector3(0.0, 0.0, 90.0))
+		_add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.30, 0.46, 0.95), Vector3(side_s * (barrier_half_span - 0.42), 0.0, 0.0), Vector3.ONE * 0.85, 4.0)
+
+	var beam_len: float = maxf(1.2, (barrier_half_span - 0.36) * 2.0)
+	_ring_inst = _add_mesh_part(_visual_root, _barrier_beam_mesh, _mat_barrier_beam, Vector3.ZERO, Vector3(1.15, beam_len, 1.15), Vector3(0.0, 0.0, 90.0))
 
 
 func _build_sniper_visual() -> void:
@@ -1003,14 +1147,17 @@ func _build_boss_3d_visual() -> void:
 			_plasma_core_inst = _add_volumetric_plasma_sphere(_visual_root, Color(0.24, 1.0, 0.68, 0.96), Vector3.ZERO, Vector3.ONE * 2.8, 4.2)
 			_ring_inst = _add_mesh_part(_visual_root, _orb_ring_mesh, _mat_boss_carrier_neon, Vector3.ZERO, Vector3.ONE * 4.6)
 
-			# 3 вращающихся орбитальных 3D энерго-щита вокруг Авианосца
+			# 3 вращающихся орбитальных гранёных 3D энерго-щита вокруг Авианосца
 			var orbit_pivot := Node3D.new()
 			_visual_root.add_child(orbit_pivot)
 			_boss_aux_nodes.append(orbit_pivot)
 			for s_i: int in range(3):
 				var ang: float = float(s_i) * (TAU / 3.0)
-				var shield_pod: MeshInstance3D = _add_mesh_part(orbit_pivot, _enemy_wing_mesh, _mat_boss_carrier_neon, Vector3(cos(ang) * 4.5, sin(ang) * 3.1, 1.25), Vector3(0.55, 2.2, 0.45))
-				shield_pod.rotation.z = ang + PI * 0.5
+				var pod_pos := Vector3(cos(ang) * 4.55, sin(ang) * 3.15, 1.25)
+				var shield_pod: MeshInstance3D = _add_mesh_part(orbit_pivot, _carrier_shield_pod_mesh, _mat_boss_carrier_hull, pod_pos, Vector3(0.95, 1.05, 0.95))
+				shield_pod.rotation.z = ang
+				var pod_core: MeshInstance3D = _add_mesh_part(orbit_pivot, _orb_ring_mesh, _mat_boss_carrier_neon, pod_pos, Vector3.ONE * 0.92)
+				pod_core.rotation.z = ang + PI * 0.5
 
 		BossArchetype.OMEGA_DREADNOUGHT:
 			_base_rock_mat = _mat_boss_omega_hull
@@ -1056,8 +1203,27 @@ func is_enemy_ship() -> bool:
 	return kind == Kind.ENEMY_INTERCEPTOR or kind == Kind.ENEMY_SNIPER_3D or kind == Kind.ENEMY_BOSS_3D
 
 
+func is_laser_barrier() -> bool:
+	return kind == Kind.LASER_BARRIER_GATE
+
+
 func is_hostile() -> bool:
-	return is_meteor() or is_enemy_ship()
+	return is_meteor() or is_enemy_ship() or is_laser_barrier()
+
+
+func get_barrier_pylon_positions_world() -> Array[Vector3]:
+	var dir := Vector3(cos(barrier_angle), sin(barrier_angle), 0.0)
+	var gp: Vector3 = global_position
+	return [gp - dir * barrier_half_span, gp + dir * barrier_half_span]
+
+
+func get_aim_target_position(from_pos: Vector3) -> Vector3:
+	if kind == Kind.LASER_BARRIER_GATE:
+		var pylons: Array[Vector3] = get_barrier_pylon_positions_world()
+		var d0: float = Vector2(pylons[0].x - from_pos.x, pylons[0].y - from_pos.y).length_squared()
+		var d1: float = Vector2(pylons[1].x - from_pos.x, pylons[1].y - from_pos.y).length_squared()
+		return pylons[0] if d0 <= d1 else pylons[1]
+	return global_position
 
 
 func is_plasma_bomb() -> bool:
@@ -1089,6 +1255,8 @@ func apply_damage(amount: float) -> bool:
 	if kind == Kind.ENEMY_BOSS_3D and not boss_enraged and hp > 0.0 and hp <= max_hp * 0.45:
 		boss_enraged = true
 		fire_interval = maxf(0.58, fire_interval * 0.68)
+		if _rock_mesh_inst != null:
+			_rock_mesh_inst.set_instance_shader_parameter("rage_seam_boost", 0.55)
 	if hp <= 0.0:
 		is_destroyed = true
 		return true
@@ -1130,6 +1298,14 @@ func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_
 		if _visual_root != null:
 			_visual_root.rotation.z += delta * 2.2
 		return position.z < 16.0
+
+	# Лазерный Барьер / Энерго-Шлюз из двух пилонов и плазменного луча
+	if kind == Kind.LASER_BARRIER_GATE:
+		position.z += velocity.z * speed_mult * delta
+		barrier_angle += barrier_rot_vel * delta
+		if _visual_root != null:
+			_visual_root.rotation.z = barrier_angle
+		return position.z < 18.0
 
 	# Поведение тяжёлых 3D Боссов (4 уникальных архетипа движения + 3D Warp-In выход из гиперпространства!)
 	if kind == Kind.ENEMY_BOSS_3D:

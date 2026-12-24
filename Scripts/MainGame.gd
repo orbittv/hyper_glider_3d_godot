@@ -909,7 +909,7 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 	# Тактический коридор 3D-автозахвата: стреляем по целям НА НАШЕМ КУРСЕ (боковые астероиды пролетают мимо по флангам,
 	# если игрок специально не ушёл в сторону, чтобы прицелиться и разбить их!)
 	var lock_target: SpaceEntity3D = _find_best_meteor_target(70.0, 2.85)
-	_glider.update_target_lock(lock_target != null, lock_target.global_position if lock_target != null else Vector3.ZERO, delta)
+	_glider.update_target_lock(lock_target != null, lock_target.get_aim_target_position(_glider.global_position) if lock_target != null else Vector3.ZERO, delta)
 
 	# Радар авто-огня: реагирует на угрозы впереди по курсу (чуть шире прицела), но не расстреливает края экрана впустую
 	var fire_target: SpaceEntity3D = lock_target if lock_target != null else _find_best_meteor_target(104.0, 3.65)
@@ -985,16 +985,18 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 	if _timer_laser > 0.0:
 		var laser_target: SpaceEntity3D = _find_best_meteor_target(48.0, 7.5)
 		if laser_target != null:
-			_glider.show_quantum_laser(laser_target.global_position, is_overdrive)
+			var l_aim_pt: Vector3 = laser_target.get_aim_target_position(_glider.global_position)
+			_glider.show_quantum_laser(l_aim_pt, is_overdrive)
 			_audio.play_laser_hum()
 			var laser_dps: float = (95.0 + dmg_bonus * 2.2) * fire_rate_mult * oc_dmg_mult * _config.get_hull_special_damage_mult()
 			if randf() < 0.35:
-				_fx3d.spawn_hit_spark(laser_target.global_position, Color(1.0, 0.45, 0.96) if is_overdrive else Color(0.25, 0.96, 1.0))
+				_fx3d.spawn_hit_spark(l_aim_pt, Color(1.0, 0.45, 0.96) if is_overdrive else Color(0.25, 0.96, 1.0))
 			if is_overdrive:
 				var chain_target: SpaceEntity3D = _find_chain_laser_target(laser_target, 10.5)
 				if chain_target != null:
+					var c_aim_pt: Vector3 = chain_target.get_aim_target_position(l_aim_pt)
 					if randf() < 0.35:
-						_fx3d.spawn_graze_arc(laser_target.global_position, chain_target.global_position, Color(1.0, 0.45, 0.96))
+						_fx3d.spawn_graze_arc(l_aim_pt, c_aim_pt, Color(1.0, 0.45, 0.96))
 					if _apply_damage_to_entity(chain_target, laser_dps * 0.55 * delta):
 						pass
 			_apply_damage_to_entity(laser_target, laser_dps * delta)
@@ -1120,14 +1122,16 @@ func _find_best_meteor_target(max_dist_z: float, max_xy_offset: float) -> SpaceE
 		var ent := child as SpaceEntity3D
 		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
-		var dz: float = g_pos.z - ent.global_position.z
+		var aim_pos: Vector3 = ent.get_aim_target_position(g_pos)
+		var dz: float = g_pos.z - aim_pos.z
 		if dz < 1.5 or dz > max_dist_z:
 			continue
-		var dxy: float = Vector2(ent.global_position.x - g_pos.x, ent.global_position.y - g_pos.y).length()
-		var max_off: float = max_xy_offset + ent.radius + (2.0 if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D else 0.0)
+		var dxy: float = Vector2(aim_pos.x - g_pos.x, aim_pos.y - g_pos.y).length()
+		var eff_rad: float = 1.35 if ent.is_laser_barrier() else ent.radius
+		var max_off: float = max_xy_offset + eff_rad + (2.0 if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D else 0.0)
 		if dxy > max_off:
 			continue
-		var score_val: float = dz + dxy * 2.4 - (12.0 if ent.is_enemy_ship() else 0.0)
+		var score_val: float = dz + dxy * 2.4 - (12.0 if ent.is_enemy_ship() else (6.0 if ent.is_laser_barrier() else 0.0))
 		if score_val < best_score:
 			best_score = score_val
 			best = ent
@@ -1153,7 +1157,7 @@ func _find_chain_laser_target(primary: SpaceEntity3D, max_chain_dist: float) -> 
 
 
 func _compute_lead_aim_point(target: SpaceEntity3D, muzzle_pos: Vector3, proj_speed: float) -> Vector3:
-	var t_pos: Vector3 = target.global_position
+	var t_pos: Vector3 = target.get_aim_target_position(muzzle_pos)
 	var dist: float = muzzle_pos.distance_to(t_pos)
 	var flight_t: float = clampf(dist / maxf(proj_speed, 20.0), 0.0, 0.55)
 	return t_pos + target.velocity * (flight_t * 0.55)
@@ -1196,7 +1200,7 @@ func _update_projectiles_3d(delta: float) -> void:
 			if _glider.is_barrel_rolling() and d_to_glider <= proj.hit_radius + 3.2:
 				# Рикошет вражеской плазмы 360°-Бочкой обратно во врагов (с золотой перекраской и Оверклоком!)
 				var reflect_target: SpaceEntity3D = _find_best_meteor_target(95.0, 12.0)
-				var reflect_vel: Vector3 = (reflect_target.global_position - p_pos).normalized() * 128.0 if reflect_target != null else Vector3(0.0, 0.0, -128.0)
+				var reflect_vel: Vector3 = (reflect_target.get_aim_target_position(p_pos) - p_pos).normalized() * 128.0 if reflect_target != null else Vector3(0.0, 0.0, -128.0)
 				var reflect_dmg: float = (65.0 + _config.get_plasma_damage_bonus()) * _config.get_overclock_damage_multiplier()
 				proj.convert_to_reflected_player_bolt(reflect_vel, reflect_dmg)
 				_stat_deflects += 1
@@ -1227,15 +1231,27 @@ func _update_projectiles_3d(delta: float) -> void:
 			var ez: float = ent.position.z
 			if ez < seg_min_z - combined_r - 1.2 or ez > seg_max_z + combined_r + 1.2:
 				continue
-			if _point_to_segment_dist_sq(ent.position, prev_pos, p_pos) <= combined_r * combined_r:
+			var did_hit_ent: bool = false
+			var hit_ref_pos: Vector3 = ent.position
+			if ent.is_laser_barrier():
+				var pylon_r: float = proj.hit_radius + 1.45
+				var pylons_p: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+				for py_pt: Vector3 in pylons_p:
+					if _point_to_segment_dist_sq(py_pt, prev_pos, p_pos) <= pylon_r * pylon_r:
+						did_hit_ent = true
+						hit_ref_pos = py_pt
+						break
+			elif _point_to_segment_dist_sq(ent.position, prev_pos, p_pos) <= combined_r * combined_r:
+				did_hit_ent = true
+			if did_hit_ent:
 				hit_any = true
 				var spark_col := Color(0.28, 1.0, 0.62) if proj.kind == WeaponProjectile3D.Kind.PLASMA_HEAVY else Color(0.22, 0.94, 1.0)
-				_fx3d.spawn_hit_spark(ent.position.lerp(p_pos, 0.45), spark_col)
+				_fx3d.spawn_hit_spark(hit_ref_pos.lerp(p_pos, 0.45), spark_col)
 				_apply_damage_to_entity(ent, proj.damage)
 
 				# Если у снаряда есть взрывная волна (Тяжёлая плазма или 3D-Ракета)
 				if proj.splash_radius > 0.1:
-					_apply_aoe_explosion(ent.position, proj.splash_radius, proj.damage * 0.72, spark_col)
+					_apply_aoe_explosion(hit_ref_pos, proj.splash_radius, proj.damage * 0.72, spark_col)
 				break
 
 		if hit_any:
@@ -1267,7 +1283,7 @@ func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: C
 		var ent := e_child as SpaceEntity3D
 		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
-		if center.distance_squared_to(ent.global_position) <= r_sq:
+		if center.distance_squared_to(ent.get_aim_target_position(center)) <= r_sq:
 			_apply_damage_to_entity(ent, aoe_dmg)
 
 
@@ -1282,13 +1298,17 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 	var is_crystal: bool = ent.kind == SpaceEntity3D.Kind.METEOR_CRYSTAL
 	var is_boss: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D
 	var is_sniper: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_SNIPER_3D
+	var is_barrier: bool = ent.is_laser_barrier()
+	var barrier_pylons: Array[Vector3] = []
+	if is_barrier:
+		barrier_pylons = ent.get_barrier_pylon_positions_world()
 	var is_interceptor: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_INTERCEPTOR or is_sniper
 	var is_minion: bool = ent.is_boss_minion
 	_stat_destroyed += 1
 
 	var pts: int = _scale_score(ent.score_value * _combo)
 	_score += pts
-	_add_hyper_charge(25.0 if is_boss else (2.5 if is_minion else (8.0 if is_interceptor else (6.5 if is_bomb else 3.5))))
+	_add_hyper_charge(25.0 if is_boss else (2.5 if is_minion else (8.5 if (is_interceptor or is_barrier) else (6.5 if is_bomb else 3.5))))
 
 	var exp_col := Color(0.32, 0.88, 1.0)
 	if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GREEN:
@@ -1297,14 +1317,17 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 		exp_col = Color(1.0, 0.72, 0.18)
 	elif is_boss:
 		exp_col = _get_boss_theme_color(ent.boss_archetype)
-	elif is_interceptor:
+	elif is_interceptor or is_barrier:
 		exp_col = Color(1.0, 0.28, 0.52)
 
 	if is_boss and _active_boss == ent:
 		_active_boss = null
 
 	ent.queue_free()
-	if is_boss or is_interceptor:
+	if is_barrier:
+		for py_w: Vector3 in barrier_pylons:
+			_fx3d.spawn_ship_explosion(py_w, 1.35, exp_col, false)
+	elif is_boss or is_interceptor:
 		_fx3d.spawn_ship_explosion(pos, rad, exp_col, is_boss)
 	else:
 		_fx3d.spawn_meteor_explosion(pos, rad, exp_col, is_bomb)
@@ -1346,13 +1369,15 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 				if pos.distance_to(other.global_position) <= blast_r:
 					_apply_damage_to_entity(other, blast_dmg)
 	else:
-		# Обычные астероиды раскалываются без тряски камеры (сохраняя плавный полёт), а подбитые вражеские корабли дают лёгкий боевой импульс!
-		if is_interceptor:
+		# Обычные астероиды раскалываются без тряски камеры (сохраняя плавный полёт), а подбитые вражеские корабли и пилоны дают лёгкий боевой импульс!
+		if is_interceptor or is_barrier:
 			_audio.play_bomb_explode()
 			_cam_shake = maxf(_cam_shake, 0.16)
 		else:
 			_audio.play_asteroid_explode()
-		if is_sniper:
+		if is_barrier:
+			_spawn_floating_3d_text(pos, "+%d БАРЬЕР СНЯТ!" % pts, Color(1.0, 0.72, 0.30))
+		elif is_sniper:
 			_spawn_floating_3d_text(pos, "+%d СНАЙПЕР!" % pts, exp_col)
 		elif is_minion:
 			_spawn_floating_3d_text(pos, "+%d ДРОН РОЯ" % pts, exp_col)
@@ -1367,22 +1392,22 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 			m_drop.setup_entity(SpaceEntity3D.Kind.ORB_ENERGY, pos, _base_forward_speed * 0.75, 1.15, _wave)
 		return
 
-	# Квантовые Кристаллы: щедро из бомб и катеров, редко из кристаллических метеоритов
+	# Квантовые Кристаллы: щедро из бомб, барьеров и катеров, редко из кристаллических метеоритов
 	if is_sniper or ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD:
 		_spawn_crystal_burst(pos, 1, 3)
-	elif is_interceptor and randf() < 0.55:
+	elif (is_interceptor or is_barrier) and randf() < 0.55:
 		_spawn_crystal_burst(pos, 1 + (1 if randf() < 0.3 else 0))
 	elif is_bomb and randf() < 0.45:
 		_spawn_crystal_burst(pos, 1)
 	elif is_crystal and randf() < 0.30:
 		_spawn_crystal_burst(pos, 1)
 
-	# Из сбитых врагов, кристаллов, плазменных бомб и крупных валунов выпадают сферы спецоружия и энергии (держат боевой темп!)
-	if is_crystal or is_interceptor or (is_bomb and randf() < 0.55) or (rad >= 1.50 and randf() < 0.24):
+	# Из сбитых врагов, барьеров, кристаллов, плазменных бомб и крупных валунов выпадают сферы спецоружия и энергии (держат боевой темп!)
+	if is_crystal or is_interceptor or is_barrier or (is_bomb and randf() < 0.55) or (rad >= 1.50 and randf() < 0.24):
 		var drop := SpaceEntity3D.new()
 		_entities_root.add_child(drop)
 		var drop_kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.ORB_ENERGY
-		var weapon_chance: float = 0.80 if is_interceptor else (0.75 if is_crystal else (0.78 if is_bomb else 0.45))
+		var weapon_chance: float = 0.80 if (is_interceptor or is_barrier) else (0.75 if is_crystal else (0.78 if is_bomb else 0.45))
 		if randf() < weapon_chance:
 			drop_kind = SpaceEntity3D.pick_random_weapon_orb_kind()
 		drop.setup_entity(drop_kind, pos, _base_forward_speed * 0.75, 1.15, _wave)
@@ -1478,7 +1503,20 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 				_fire_enemy_weapons_3d(ent)
 
 		if ent.is_hostile():
-			if dist <= ent.radius + glider_hit_r:
+			if ent.is_laser_barrier():
+				var pylons_w: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+				var beam_dist: float = sqrt(_point_to_segment_dist_sq(g_pos, pylons_w[0], pylons_w[1]))
+				var pylon_hit: bool = (g_pos.distance_to(pylons_w[0]) <= 1.15 + glider_hit_r) or (g_pos.distance_to(pylons_w[1]) <= 1.15 + glider_hit_r)
+				var beam_hit: bool = beam_dist <= 0.68 + glider_hit_r * 0.72
+				if pylon_hit or beam_hit:
+					if is_invulnerable_warp:
+						_on_meteor_destroyed(ent)
+					else:
+						_on_glider_hit_meteor(ent)
+				elif not ent.grazed and absf(ent.global_position.z - g_pos.z) < 2.2 and beam_dist <= 0.72 + graze_r:
+					ent.grazed = true
+					_trigger_graze_bonus(g_pos.lerp(ent.global_position, 0.5))
+			elif dist <= ent.radius + glider_hit_r:
 				if is_invulnerable_warp and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
 					_on_meteor_destroyed(ent)
 				else:
@@ -1718,6 +1756,9 @@ func _on_glider_hit_meteor(ent: SpaceEntity3D) -> void:
 		ent.queue_free()
 	if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D:
 		_fx3d.spawn_plasma_blast(pos, rad * 0.65, Color(1.0, 0.35, 0.45))
+	elif ent.is_laser_barrier():
+		for py_w: Vector3 in ent.get_barrier_pylon_positions_world():
+			_fx3d.spawn_ship_explosion(py_w, 1.30, Color(1.0, 0.35, 0.45), false)
 	elif ent.is_enemy_ship():
 		_fx3d.spawn_ship_explosion(pos, rad, Color(1.0, 0.35, 0.45), false)
 	else:
@@ -1792,7 +1833,7 @@ func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 		var ent := child as SpaceEntity3D
 		if ent != null and ent.is_hostile() and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D and not ent.is_destroyed and not ent.is_queued_for_deletion():
 			ent.is_destroyed = true
-			if ent.is_enemy_ship():
+			if ent.is_enemy_ship() or ent.is_laser_barrier():
 				_fx3d.spawn_ship_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
 			else:
 				_fx3d.spawn_meteor_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
