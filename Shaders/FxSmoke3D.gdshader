@@ -1,17 +1,30 @@
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_back;
 
-// Лёгкий объёмный шейдер космического дыма/пыли при взрывах кораблей и астероидов:
-// мягкое затухание краёв по Fresnel + тёплое тлеющее ядро (heat_glow), остывающее в тёмный дым.
-instance uniform vec4 smoke_color = vec4(0.14, 0.13, 0.16, 0.72);
-instance uniform vec4 core_ember_color = vec4(1.0, 0.42, 0.10, 0.0);
+// Объёмный турбулентный 3D-дым космических взрывов (с остывающим раскалённым ядром и мягкой шумовой эрозией краёв).
+instance uniform vec4 smoke_color : source_color = vec4(0.14, 0.13, 0.16, 0.72);
+instance uniform vec4 core_ember_color : source_color = vec4(1.0, 0.42, 0.10, 0.0);
+
+varying vec3 v_local_pos;
+
+#include "res://Shaders/Noise3DLib.gdshaderinc"
+
+void vertex() {
+	v_local_pos = VERTEX;
+}
 
 void fragment() {
 	float ndotv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-	// Мягкие полупрозрачные края облака без резких границ полигональной сферы
-	float soft_edge = pow(ndotv, 1.35);
-	float ember_core = pow(ndotv, 2.8) * core_ember_color.a;
-	vec3 col = mix(smoke_color.rgb, core_ember_color.rgb, clamp(ember_core, 0.0, 0.92));
+	float n_billow = noise3(v_local_pos * 2.85 + vec3(0.0, TIME * 0.48, -TIME * 0.35));
+	float n_detail = noise3(v_local_pos * 5.9 - vec3(TIME * 0.62, 0.0, 0.0));
+	float turb = n_billow * 0.68 + n_detail * 0.32;
+
+	// Мягкая эрозия краёв по мере растворения облака (убирает эффект гладкого мыльного шара!)
+	float dissolve = mix(0.55, 0.05, clamp(smoke_color.a * 1.25, 0.0, 1.0));
+	float soft_edge = smoothstep(dissolve, 0.92, pow(ndotv, 1.15) * (0.58 + turb * 0.68));
+	float ember_core = pow(ndotv, 2.2) * smoothstep(0.28, 0.86, turb) * core_ember_color.a;
+
+	vec3 col = mix(smoke_color.rgb * (0.76 + turb * 0.46), core_ember_color.rgb * 1.25, clamp(ember_core, 0.0, 0.95));
 	ALBEDO = col;
-	ALPHA = clamp(smoke_color.a * soft_edge, 0.0, 0.95);
+	ALPHA = clamp(smoke_color.a * soft_edge, 0.0, 0.92);
 }

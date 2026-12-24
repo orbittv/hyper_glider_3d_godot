@@ -229,14 +229,15 @@ func _setup_world_environment() -> void:
 	env.ambient_light_color = Color(0.16, 0.24, 0.40)
 	env.ambient_light_energy = 1.05
 
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.0
+	# Кинематографичный тонмаппер AgX (Godot 4.8): сохраняет насыщенный оттенок неона и ядер взрывов без белёсого выгорания ACES
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.05
 
 	env.glow_enabled = true
-	env.glow_intensity = 0.55
-	env.glow_strength = 0.92
+	env.glow_intensity = 0.50
+	env.glow_strength = 0.90
 	env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.05
+	env.glow_hdr_threshold = 1.12
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 
 	_world_env.environment = env

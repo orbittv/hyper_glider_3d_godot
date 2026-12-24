@@ -18,7 +18,7 @@ config/name="Hyper Glider 3D"
 config/description="Динамичная космическая 3D экшен-аркада от 3-го лица: полёт сквозь метеоритные поля, плазменный мульти-арсенал, прорыв через Чёрную дыру и сверхсветовой 3D Гипер-туннель."
 run/main_scene="res://Scenes/MainGame.tscn"
 config/quit_on_go_back=false
-config/features=PackedStringArray("4.7", "Mobile")
+config/features=PackedStringArray("4.8", "Mobile")
 boot_splash/bg_color=Color(0.0156863, 0.027451, 0.0666667, 1)
 boot_splash/image="res://Assets/Sprites/SplashScreen.png"
 config/icon="res://Icon.png"
@@ -65,6 +65,7 @@ move_down={
 [rendering]
 
 renderer/rendering_method="mobile"
+renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 environment/defaults/default_clear_color=Color(0.00784314, 0.0156863, 0.0431373, 1)

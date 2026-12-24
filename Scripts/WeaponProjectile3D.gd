@@ -29,8 +29,9 @@ var target_entity: Node3D = null
 var _visual_root: Node3D
 var _core_mesh: MeshInstance3D
 var _trail_mesh: MeshInstance3D
+var _ribbon_trail: Trail3D
 
-# Кэш общих мешей и материалов (1 меш сферы вместо 2 на каждый плазменный снаряд + единый PSO PlasmaOrb3D!)
+# Кэш общих мешей, материалов и градиентов Trail3D (Godot 4.8, 0 аллокаций нод в бою!)
 static var _sphere_core_mesh: SphereMesh
 static var _bullet_mesh: BoxMesh
 static var _missile_body_mesh: CylinderMesh
@@ -43,6 +44,11 @@ static var _mat_enemy_trail: ShaderMaterial
 static var _mat_vulcan: StandardMaterial3D
 static var _mat_missile_body: StandardMaterial3D
 static var _mat_missile_flame: ShaderMaterial
+
+static var _trail_width_curve: Curve
+static var _grad_missile_trail: Gradient
+static var _grad_heavy_trail: Gradient
+static var _grad_enemy_trail: Gradient
 
 
 static func clear_static_caches() -> void:
@@ -57,6 +63,10 @@ static func clear_static_caches() -> void:
 	_mat_vulcan = null
 	_mat_missile_body = null
 	_mat_missile_flame = null
+	_trail_width_curve = null
+	_grad_missile_trail = null
+	_grad_heavy_trail = null
+	_grad_enemy_trail = null
 
 
 static func get_shared_plasma_material() -> ShaderMaterial:
@@ -146,6 +156,27 @@ static func _ensure_shared_resources() -> void:
 	_mat_missile_flame.set_shader_parameter("tail_color", Color(1.0, 0.18, 0.32, 1.0))
 	_mat_missile_flame.set_shader_parameter("thrust_power", 1.15)
 
+	# Кривая сужения и цветовые градиенты нативного Godot 4.8 Trail3D
+	_trail_width_curve = Curve.new()
+	_trail_width_curve.add_point(Vector2(0.0, 1.0))
+	_trail_width_curve.add_point(Vector2(0.45, 0.58))
+	_trail_width_curve.add_point(Vector2(1.0, 0.0))
+
+	_grad_missile_trail = Gradient.new()
+	_grad_missile_trail.set_color(0, Color(1.0, 0.92, 0.62, 0.92))
+	_grad_missile_trail.add_point(0.35, Color(1.0, 0.48, 0.16, 0.72))
+	_grad_missile_trail.set_color(_grad_missile_trail.get_point_count() - 1, Color(0.95, 0.14, 0.34, 0.0))
+
+	_grad_heavy_trail = Gradient.new()
+	_grad_heavy_trail.set_color(0, Color(0.48, 1.0, 0.74, 0.82))
+	_grad_heavy_trail.add_point(0.45, Color(0.18, 0.92, 0.68, 0.46))
+	_grad_heavy_trail.set_color(_grad_heavy_trail.get_point_count() - 1, Color(1.0, 0.82, 0.22, 0.0))
+
+	_grad_enemy_trail = Gradient.new()
+	_grad_enemy_trail.set_color(0, Color(1.0, 0.72, 0.34, 0.86))
+	_grad_enemy_trail.add_point(0.40, Color(1.0, 0.24, 0.18, 0.58))
+	_grad_enemy_trail.set_color(_grad_enemy_trail.get_point_count() - 1, Color(0.92, 0.08, 0.45, 0.0))
+
 
 func _ensure_visual_nodes() -> void:
 	if _visual_root != null:
@@ -159,11 +190,42 @@ func _ensure_visual_nodes() -> void:
 	_trail_mesh = MeshInstance3D.new()
 	_visual_root.add_child(_trail_mesh)
 
+	_ribbon_trail = Trail3D.new()
+	_ribbon_trail.limit_mode = Trail3D.LIMIT_MODE_LIFETIME
+	_ribbon_trail.mesh_alignment = LineBase3D.MESH_ALIGNMENT_BILLBOARD
+	_ribbon_trail.material_mode = LineBase3D.MATERIAL_MODE_ADD
+	_ribbon_trail.width_curve = _trail_width_curve
+	_ribbon_trail.min_section_length = 0.45
+	_ribbon_trail.emitting = false
+	_ribbon_trail.visible = false
+	_visual_root.add_child(_ribbon_trail)
+
+
+func _configure_ribbon_trail(enabled: bool, local_pos: Vector3 = Vector3.ZERO, width_val: float = 0.36, life_val: float = 0.20, grad: Gradient = null) -> void:
+	if _ribbon_trail == null:
+		return
+	_ribbon_trail.emitting = false
+	_ribbon_trail.position = local_pos
+	_ribbon_trail.clear()
+	if not enabled:
+		_ribbon_trail.visible = false
+		return
+	_ribbon_trail.width = width_val
+	_ribbon_trail.lifetime = life_val
+	if grad != null:
+		_ribbon_trail.color_gradient = grad
+	_ribbon_trail.visible = true
+	_ribbon_trail.emitting = true
+
 
 func deactivate_projectile() -> void:
 	is_active = false
 	visible = false
 	target_entity = null
+	if _ribbon_trail != null:
+		_ribbon_trail.emitting = false
+		_ribbon_trail.clear()
+		_ribbon_trail.visible = false
 
 
 func convert_to_reflected_player_bolt(new_vel: Vector3, new_damage: float) -> void:
@@ -253,6 +315,7 @@ func _configure_plasma_visual(is_heavy: bool) -> void:
 	_trail_mesh.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_trail_mesh.position = Vector3(0.0, 0.0, 1.15 * scale_mult)
 	_trail_mesh.scale = Vector3(scale_mult, scale_mult, scale_mult)
+	_configure_ribbon_trail(is_heavy, Vector3(0.0, 0.0, 0.45), 0.42, 0.16, _grad_heavy_trail)
 
 
 func _configure_vulcan_visual() -> void:
@@ -264,6 +327,7 @@ func _configure_vulcan_visual() -> void:
 	_core_mesh.scale = Vector3.ONE
 
 	_trail_mesh.visible = false
+	_configure_ribbon_trail(false)
 
 
 func _configure_missile_visual() -> void:
@@ -280,10 +344,11 @@ func _configure_missile_visual() -> void:
 	_trail_mesh.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	_trail_mesh.position = Vector3(0.0, 0.0, 1.45)
 	_trail_mesh.scale = Vector3(1.1, 1.1, 1.1)
+	_configure_ribbon_trail(true, Vector3(0.0, 0.0, 0.72), 0.50, 0.30, _grad_missile_trail)
 
 
 func _configure_enemy_bolt_visual() -> void:
-	# Высококонтрастный огненно-алый плазменный снаряд врага/Босса с длинным шлейфом (отчётливо читается на любом фоне!)
+	# Высококонтрастный огненно-алый плазменный снаряд врага/Босса с длинным шлейфом Trail3D (отчётливо читается на любом фоне!)
 	_core_mesh.visible = true
 	_core_mesh.mesh = _sphere_core_mesh
 	_core_mesh.material_override = _mat_plasma_orb
@@ -299,6 +364,7 @@ func _configure_enemy_bolt_visual() -> void:
 	_trail_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	_trail_mesh.position = Vector3(0.0, 0.0, -1.45)
 	_trail_mesh.scale = Vector3(1.22, 1.45, 1.22)
+	_configure_ribbon_trail(true, Vector3(0.0, 0.0, -0.45), 0.38, 0.18, _grad_enemy_trail)
 
 
 func update_projectile(delta: float) -> bool:

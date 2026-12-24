@@ -1,6 +1,6 @@
 extends Node3D
 
-## Главный 3D-контроллер игры Hyper Glider 3D (Godot 4.7).
+## Главный 3D-контроллер игры Hyper Glider 3D (Godot 4.8).
 ## Управляет 3D-камерой от 3-го лица (сверху и сзади глайдера), полётом сквозь космос и метеориты,
 ## стрельбой плазмой и мульти-арсеналом, прорывом сквозь 3D Чёрную дыру в сверхсветовой 3D Гипер-туннель,
 ## системой волн, Ангаром 3D-Апгрейдов и неоновым HUD.
@@ -762,18 +762,19 @@ func _update_gameplay_3d(delta: float) -> void:
 		var wake_col: Color = Color(0.32, 1.0, 0.78) if (is_hyper or is_tunnel) else Color(0.18, 0.88, 1.0)
 		_fx3d.spawn_engine_wake_ring(_glider.global_position + Vector3(0.0, 0.0, 2.2), wake_col)
 
-	# Неоновые трассеры вихревых срывов с кончиков крыльев (без ежекадровых аллокаций массивов!)
+	# Неоновые трассеры вихревых срывов с кончиков крыльев (бесшовная ежекадровая лента без ступенек и аллокаций!)
+	var wing_drift_spd: float = clampf(current_forward_speed * 0.56, 22.0, 48.0)
 	for p_i: int in range(_prev_wingtips.size()):
-		_prev_wingtips[p_i] += Vector3(0.0, 0.0, 24.0 * delta)
+		_prev_wingtips[p_i] += Vector3(0.0, 0.0, wing_drift_spd * delta)
 	_wingtip_trail_timer -= delta
 	if _glider.is_barrel_rolling() or _wingtip_trail_timer <= 0.0:
-		_wingtip_trail_timer = 0.032
+		_wingtip_trail_timer = 0.014
 		var cur_tips: Array[Vector3] = _glider.get_wingtip_positions()
 		if _prev_wingtips.size() == 2:
-			if _glider.current_vel.length() > 2.2 or _glider.is_barrel_rolling() or is_hyper or is_tunnel:
-				var trail_col: Color = Color(1.0, 0.86, 0.28) if (_glider.is_barrel_rolling() or is_overdrive) else Color(0.22, 0.94, 1.0)
+			if _glider.current_vel.length() > 1.8 or _glider.is_barrel_rolling() or is_hyper or is_tunnel:
+				var trail_col: Color = Color(1.0, 0.86, 0.28) if (_glider.is_barrel_rolling() or is_overdrive) else _glider.get_hull_neon_color()
 				for t_i: int in range(2):
-					_fx3d.spawn_wingtip_trail_segment(_prev_wingtips[t_i], cur_tips[t_i], trail_col)
+					_fx3d.spawn_wingtip_trail_segment(_prev_wingtips[t_i], cur_tips[t_i], trail_col, wing_drift_spd)
 			_prev_wingtips[0] = cur_tips[0]
 			_prev_wingtips[1] = cur_tips[1]
 		else:
@@ -1260,7 +1261,7 @@ func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
 
 
 func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: Color) -> void:
-	_fx3d.spawn_meteor_explosion(center, radius * 0.35, col, true)
+	_fx3d.spawn_plasma_blast(center, radius * 0.35, col)
 	var r_sq: float = radius * radius
 	for e_child: Node in _get_active_entities():
 		var ent := e_child as SpaceEntity3D
@@ -1715,7 +1716,12 @@ func _on_glider_hit_meteor(ent: SpaceEntity3D) -> void:
 	if ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
 		ent.is_destroyed = true
 		ent.queue_free()
-	_fx3d.spawn_meteor_explosion(pos, rad, Color(1.0, 0.35, 0.45), true)
+	if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D:
+		_fx3d.spawn_plasma_blast(pos, rad * 0.65, Color(1.0, 0.35, 0.45))
+	elif ent.is_enemy_ship():
+		_fx3d.spawn_ship_explosion(pos, rad, Color(1.0, 0.35, 0.45), false)
+	else:
+		_fx3d.spawn_meteor_explosion(pos, rad, Color(1.0, 0.35, 0.45), true)
 	_damage_glider_shield(pos)
 
 
@@ -1966,6 +1972,9 @@ func _clear_world_entities() -> void:
 	Engine.time_scale = 1.0
 	_slowmo_timer = 0.0
 	_boss_cinematic_timer = 0.0
+	_banner_timer = 0.0
+	if _lbl_banner != null:
+		_lbl_banner.visible = false
 	_frame_entities.clear()
 	for c: Node in _entities_root.get_children():
 		c.queue_free()

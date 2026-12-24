@@ -20,6 +20,7 @@ var _tunnel_ring_step: int = 0
 var _slalom_gate_timer: float = 0.75
 var _slalom_phase: float = 0.0
 var _slalom_step: int = 0
+var _pickups_since_weapon: int = 0
 
 
 func reset_director() -> void:
@@ -33,6 +34,7 @@ func reset_director() -> void:
 	_slalom_gate_timer = 0.55
 	_slalom_phase = 0.0
 	_slalom_step = 0
+	_pickups_since_weapon = 0
 
 
 func reset_black_hole_timer(min_sec: float = 52.0, max_sec: float = 70.0) -> void:
@@ -356,14 +358,18 @@ func _spawn_random_pickup(entities_root: Node3D, forward_speed: float) -> void:
 	)
 	var roll: float = randf()
 	var kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.ORB_ENERGY
-	if roll < 0.28:
+	if _pickups_since_weapon >= 2 or roll >= 0.52:
+		kind = _pick_weapon_or_hyper_kind()
+		_pickups_since_weapon = 0
+	elif roll < 0.28:
 		kind = SpaceEntity3D.Kind.ORB_ENERGY
+		_pickups_since_weapon += 1
 	elif roll < 0.42:
 		kind = SpaceEntity3D.Kind.ORB_HYPER_CORE
-	elif roll < 0.52:
-		kind = SpaceEntity3D.Kind.ORB_SHIELD
+		_pickups_since_weapon += 1
 	else:
-		kind = _pick_weapon_or_hyper_kind()
+		kind = SpaceEntity3D.Kind.ORB_SHIELD
+		_pickups_since_weapon += 1
 
 	var orb := SpaceEntity3D.new()
 	entities_root.add_child(orb)

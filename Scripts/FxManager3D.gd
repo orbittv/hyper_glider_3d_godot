@@ -6,7 +6,7 @@ extends Node3D
 ## - 3D-разлёт каменных осколков с кэшированными материалами
 ## - Тонкие плазменные ударные кольца (TorusMesh), искры, молнии «На грани» и ленты с кончиков крыльев
 
-const MAX_ACTIVE_EFFECTS: int = 136
+const MAX_ACTIVE_EFFECTS: int = 168
 
 enum FxType {
 	SPHERE_EXPAND,
@@ -24,7 +24,7 @@ var _free_nodes: Array[MeshInstance3D] = []
 static var _sphere_mesh: SphereMesh
 static var _ring_mesh: TorusMesh
 static var _arc_cyl_mesh: CylinderMesh
-static var _wreck_plate_mesh: BoxMesh
+static var _wreck_plate_mesh: ArrayMesh
 static var _spark_streak_mesh: BoxMesh
 static var _shared_fx_mat: ShaderMaterial
 static var _shared_smoke_mat: ShaderMaterial
@@ -80,8 +80,7 @@ static func _ensure_meshes() -> void:
 	_arc_cyl_mesh.height = 1.0
 	_arc_cyl_mesh.radial_segments = 6
 
-	_wreck_plate_mesh = BoxMesh.new()
-	_wreck_plate_mesh.size = Vector3(1.15, 0.24, 0.85)
+	_wreck_plate_mesh = _build_armor_shard_mesh()
 
 	_spark_streak_mesh = BoxMesh.new()
 	_spark_streak_mesh.size = Vector3(0.11, 0.11, 1.35)
@@ -110,12 +109,33 @@ static func _ensure_meshes() -> void:
 		_shard_materials.append(sm)
 
 	_wreck_material = StandardMaterial3D.new()
-	_wreck_material.albedo_color = Color(0.14, 0.12, 0.18)
-	_wreck_material.metallic = 0.86
-	_wreck_material.roughness = 0.28
+	_wreck_material.albedo_color = Color(0.18, 0.20, 0.28)
+	_wreck_material.metallic = 0.88
+	_wreck_material.roughness = 0.24
 	_wreck_material.emission_enabled = true
-	_wreck_material.emission = Color(1.0, 0.38, 0.10)
-	_wreck_material.emission_energy_multiplier = 0.32
+	_wreck_material.emission = Color(1.0, 0.44, 0.12)
+	_wreck_material.emission_energy_multiplier = 0.55
+
+
+static func _build_armor_shard_mesh() -> ArrayMesh:
+	# Гранёный трапециевидный обломок корабельной обшивки со скошенными кромками (вместо плоских кирпичей и камней!)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var t0 := Vector3(-0.58, 0.08, -0.44)
+	var t1 := Vector3(0.46, 0.08, -0.32)
+	var t2 := Vector3(0.64, 0.05, 0.38)
+	var t3 := Vector3(-0.28, 0.06, 0.52)
+	var b0 := Vector3(-0.66, -0.08, -0.50)
+	var b1 := Vector3(0.54, -0.08, -0.38)
+	var b2 := Vector3(0.72, -0.06, 0.44)
+	var b3 := Vector3(-0.34, -0.07, 0.58)
+	ProceduralShipMesh3D._add_quad(st, t0, t1, t2, t3, Vector3.ZERO)
+	ProceduralShipMesh3D._add_quad(st, b3, b2, b1, b0, Vector3.ZERO)
+	ProceduralShipMesh3D._add_quad(st, t0, b0, b1, t1, Vector3.ZERO)
+	ProceduralShipMesh3D._add_quad(st, t1, b1, b2, t2, Vector3.ZERO)
+	ProceduralShipMesh3D._add_quad(st, t2, b2, b3, t3, Vector3.ZERO)
+	ProceduralShipMesh3D._add_quad(st, t3, b3, b0, t0, Vector3.ZERO)
+	return st.commit()
 
 
 static func _pick_shard_material(col: Color) -> StandardMaterial3D:
@@ -238,6 +258,44 @@ func _spawn_spark_burst(world_pos: Vector3, count: int, spark_col: Color, min_sp
 			"duration": randf_range(0.32, 0.58),
 			"start_scale": sc
 		})
+
+
+## Чистый энергетический взрыв AoE-плазмы / ракет / ЭМИ (вспышка + ударное кольцо + искры, БЕЗ вылета каменных булыжников из кораблей!)
+func spawn_plasma_blast(world_pos: Vector3, base_radius: float, glow_col: Color) -> void:
+	_ensure_meshes()
+	var r_eff: float = maxf(base_radius, 0.85)
+
+	var flash_inst: MeshInstance3D = _acquire_fx_node(_sphere_mesh, null, 1.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.88))
+	flash_inst.position = world_pos
+	var start_s: float = r_eff * 1.05
+	flash_inst.scale = Vector3.ONE * start_s
+	_effects.append({
+		"type": FxType.SPHERE_EXPAND,
+		"node": flash_inst,
+		"color": glow_col.lerp(Color(1.0, 0.96, 0.84), 0.32),
+		"age": 0.0,
+		"duration": 0.24,
+		"start_scale": start_s,
+		"end_scale": r_eff * 3.1,
+		"alpha": 0.88
+	})
+
+	var ring_inst: MeshInstance3D = _acquire_fx_node(_ring_mesh, null, 0.38, Color(glow_col.r, glow_col.g, glow_col.b, 0.78))
+	ring_inst.position = world_pos
+	ring_inst.rotation_degrees = Vector3(randf_range(65.0, 115.0), randf_range(-28.0, 28.0), 0.0)
+	ring_inst.scale = Vector3.ONE * (r_eff * 0.6)
+	_effects.append({
+		"type": FxType.SPHERE_EXPAND,
+		"node": ring_inst,
+		"color": glow_col,
+		"age": 0.0,
+		"duration": 0.30,
+		"start_scale": r_eff * 0.6,
+		"end_scale": r_eff * 2.85,
+		"alpha": 0.78
+	})
+
+	_spawn_spark_burst(world_pos, 5, glow_col.lerp(Color(1.0, 0.88, 0.42), 0.45), 16.0, 34.0, clampf(r_eff * 0.58, 0.55, 1.15))
 
 
 func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Color, is_bomb: bool = false) -> void:
@@ -391,17 +449,14 @@ func spawn_ship_explosion(world_pos: Vector3, base_radius: float, theme_col: Col
 			0.82
 		)
 
-	# 5. Разлетающиеся обгоревшие бронеплиты и куски корпуса корабля
+	# 5. Разлетающиеся гранёные обгоревшие бронеплиты обшивки корабля (строго металлическая обшивка, 0 камней!)
 	var plate_cnt: int = 9 if is_boss else 6
-	for i: int in range(plate_cnt):
-		var use_plate: bool = (i % 3 != 0)
-		var mesh_p: Mesh = _wreck_plate_mesh if use_plate else SpaceEntity3D.get_shared_rock_mesh(i)
-		var mat_p: Material = _wreck_material if use_plate else _pick_shard_material(theme_col)
-		var deb: MeshInstance3D = _acquire_fx_node(mesh_p, mat_p)
+	for _i: int in range(plate_cnt):
+		var deb: MeshInstance3D = _acquire_fx_node(_wreck_plate_mesh, _wreck_material)
 		var d_dir := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-0.4, 0.95)).normalized()
 		deb.position = world_pos + d_dir * (r_eff * 0.35)
-		var deb_s: float = clampf(r_eff * randf_range(0.28, 0.50), 0.34, 1.15)
-		deb.scale = Vector3(deb_s, deb_s * randf_range(0.65, 1.15), deb_s * randf_range(0.85, 1.35))
+		var deb_s: float = clampf(r_eff * randf_range(0.32, 0.58), 0.38, 1.35)
+		deb.scale = Vector3(deb_s, deb_s * randf_range(0.75, 1.25), deb_s * randf_range(0.85, 1.45))
 		_effects.append({
 			"type": FxType.DEBRIS,
 			"node": deb,
@@ -522,21 +577,26 @@ func spawn_warp_shockwave(
 	})
 
 
-## Парные вихревые трассеры с кончиков крыльев (Winglets) при манёврах и 360°-Бочке
-func spawn_wingtip_trail_segment(from_pos: Vector3, to_pos: Vector3, col: Color) -> void:
+## Парные вихревые трассеры с кончиков крыльев (Winglets) при манёврах и 360°-Бочке (бесшовная склейка и плавное сужение к хвосту!)
+func spawn_wingtip_trail_segment(from_pos: Vector3, to_pos: Vector3, col: Color, drift_z: float = 24.0) -> void:
 	_ensure_meshes()
-	if from_pos.distance_squared_to(to_pos) < 0.0025:
+	if from_pos.distance_squared_to(to_pos) < 0.0012:
 		return
 
-	var seg: MeshInstance3D = _acquire_fx_node(_arc_cyl_mesh, null, 0.45, Color(col.r, col.g, col.b, 0.55))
-	orient_cylinder_between(seg, from_pos, to_pos, 0.26, 0.05)
+	var welded_from: Vector3 = to_pos + (from_pos - to_pos) * 1.10
+	var seg: MeshInstance3D = _acquire_fx_node(_arc_cyl_mesh, null, 0.82, Color(col.r, col.g, col.b, 0.58))
+	orient_cylinder_between(seg, welded_from, to_pos, 0.24, 0.03)
 
 	_effects.append({
 		"type": FxType.WING_TRAIL,
 		"node": seg,
 		"color": col,
 		"age": 0.0,
-		"duration": 0.30
+		"duration": 0.28,
+		"drift_z": drift_z,
+		"skip_first_drift": true,
+		"basis_x": seg.transform.basis.x,
+		"basis_z": seg.transform.basis.z
 	})
 
 
@@ -606,8 +666,14 @@ func update_effects(delta: float) -> void:
 				var base_a: float = float(fx.get("alpha", 0.38))
 				node.set_instance_shader_parameter("fx_color", Color(cw.r, cw.g, cw.b, (1.0 - t) * base_a))
 			FxType.WING_TRAIL:
-				node.position.z += 24.0 * delta
+				if bool(fx.get("skip_first_drift", false)):
+					fx["skip_first_drift"] = false
+				else:
+					node.position.z += float(fx.get("drift_z", 24.0)) * delta
+				var taper: float = maxf(0.06, 1.0 - t * 0.88)
+				node.transform.basis.x = Vector3(fx["basis_x"]) * taper
+				node.transform.basis.z = Vector3(fx["basis_z"]) * taper
 				var cwt: Color = fx["color"]
-				node.set_instance_shader_parameter("fx_color", Color(cwt.r, cwt.g, cwt.b, (1.0 - t) * 0.55))
+				node.set_instance_shader_parameter("fx_color", Color(cwt.r, cwt.g, cwt.b, (1.0 - t) * (1.0 - t) * 0.58))
 
 		i -= 1

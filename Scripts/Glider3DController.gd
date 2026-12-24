@@ -606,6 +606,10 @@ func get_active_hull_kit_index() -> int:
 	return _active_hull_id
 
 
+func get_hull_neon_color() -> Color:
+	return _hull_neon_color
+
+
 func set_dynamic_lights_enabled(enabled: bool) -> void:
 	if _engine_light != null:
 		_engine_light.visible = enabled
@@ -760,13 +764,13 @@ func update_glider(
 		else:
 			_wing_strip_mat.albedo_color = _hull_neon_color.lerp(Color.WHITE, _roll_ready_flash * 0.72)
 
-	# Обновляем френелевский купол 3D Грави-Щита (вспыхивает контурной волной при ударе, сборе щита или в Гипер-режиме)
+	# Обновляем френелевский купол 3D Грави-Щита (тонкая сотовая кромка в Гипер-режиме и яркий всплеск при попадании/сборе щита)
 	if _shield_dome != null and _shield_shader_mat != null:
 		var show_dome: bool = _shield_flash > 0.01 or is_hyper or is_tunnel or _damage_invuln_timer > 0.0
 		_shield_dome.visible = show_dome
 		if show_dome:
-			var base_int: float = 0.62 if (is_hyper or is_tunnel) else 0.25
-			var total_int: float = clampf(base_int + _shield_flash * 0.95, 0.0, 1.35)
+			var base_int: float = 0.36 if (is_hyper or is_tunnel) else 0.22
+			var total_int: float = clampf(base_int + _shield_flash * 1.05, 0.0, 1.35)
 			var shield_col := Color(0.20, 0.92, 1.0, 0.52)
 			if _damage_invuln_timer > 0.0:
 				shield_col = Color(1.0, 0.32, 0.52, 0.65)
