@@ -285,11 +285,7 @@ func _spawn_laser_barrier_gate(entities_root: Node3D, wave_num: int, forward_spe
 			half_span,
 			wave_num
 		)
-		gate2.barrier_angle = gate.barrier_angle + PI * 0.5
-		if gate2.get_child_count() > 0:
-			var vr := gate2.get_child(0) as Node3D
-			if vr != null:
-				vr.rotation.z = gate2.barrier_angle
+		gate2.set_barrier_angle(gate.barrier_angle + PI * 0.5)
 
 
 func spawn_boss_3d(entities_root: Node3D, wave_num: int, forward_speed: float, override_boss_index: int = -1) -> SpaceEntity3D:

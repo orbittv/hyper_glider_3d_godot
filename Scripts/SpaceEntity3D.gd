@@ -66,11 +66,13 @@ const SPAWN_FADE_DURATION: float = 0.24
 
 var _visual_root: Node3D
 var _rock_mesh_inst: MeshInstance3D
+var _extra_hull_inst: MeshInstance3D
 var _plasma_core_inst: MeshInstance3D
 var _ring_inst: MeshInstance3D
 var _sniper_sight_inst: MeshInstance3D
 var _boss_aux_nodes: Array[Node3D] = []
 var _boss_sight_insts: Array[MeshInstance3D] = []
+var _barrier_pylons_cache: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 var _boss_dash_target: Vector2 = Vector2.ZERO
 var _boss_dash_timer: float = 0.0
 var _boss_warp_timer: float = 0.0
@@ -144,6 +146,9 @@ func _exit_tree() -> void:
 	_boss_aux_nodes.clear()
 	_boss_sight_insts.clear()
 	boss_aim_points.clear()
+	_barrier_pylons_cache.clear()
+	_extra_hull_inst = null
+	_rock_mesh_inst = null
 
 
 static func set_high_detail_geometry(enabled: bool) -> void:
@@ -227,6 +232,8 @@ static func build_shader_warmup_cluster() -> Node3D:
 		_mat_hit_flash,
 		FxManager3D.get_shared_fx_material(),
 		FxManager3D.get_shared_smoke_material(),
+		FxManager3D.get_shared_wreck_material(),
+		FxManager3D.get_shared_shard_material(),
 		WeaponProjectile3D.get_shared_plasma_material(),
 		WeaponProjectile3D.get_shared_enemy_trail_material()
 	]
@@ -1086,6 +1093,8 @@ func _build_laser_barrier_visual() -> void:
 		var pylon_mi: MeshInstance3D = _add_mesh_part(_visual_root, _barrier_pylon_mesh, _mat_boss_omega_hull, p_pos, Vector3.ONE, Vector3(0.0, 0.0, side_s * 90.0))
 		if s_i == 0:
 			_rock_mesh_inst = pylon_mi
+		else:
+			_extra_hull_inst = pylon_mi
 		_add_mesh_part(_visual_root, _orb_ring_mesh, _mat_enemy_neon, Vector3(side_s * (barrier_half_span - 0.35), 0.0, 0.0), Vector3.ONE * 0.78, Vector3(0.0, 0.0, 90.0))
 		_add_volumetric_plasma_sphere(_visual_root, Color(1.0, 0.30, 0.46, 0.95), Vector3(side_s * (barrier_half_span - 0.42), 0.0, 0.0), Vector3.ONE * 0.85, 4.0)
 
@@ -1218,18 +1227,40 @@ func is_hostile() -> bool:
 	return is_meteor() or is_enemy_ship() or is_laser_barrier()
 
 
-func get_barrier_pylon_positions_world() -> Array[Vector3]:
+func set_barrier_angle(angle_rad: float) -> void:
+	barrier_angle = angle_rad
+	if _visual_root != null:
+		_visual_root.rotation.z = barrier_angle
+
+
+func set_boss_enraged_visual(enabled: bool) -> void:
+	boss_enraged = enabled
+	if _rock_mesh_inst != null:
+		_rock_mesh_inst.set_instance_shader_parameter("rage_seam_boost", 0.55 if enabled else 0.0)
+
+
+func get_barrier_pylon_positions_at(center_world: Vector3) -> Array[Vector3]:
 	var dir := Vector3(cos(barrier_angle), sin(barrier_angle), 0.0)
-	var gp: Vector3 = global_position
-	return [gp - dir * barrier_half_span, gp + dir * barrier_half_span]
+	if _barrier_pylons_cache.size() != 2:
+		_barrier_pylons_cache.resize(2)
+	_barrier_pylons_cache[0] = center_world - dir * barrier_half_span
+	_barrier_pylons_cache[1] = center_world + dir * barrier_half_span
+	return _barrier_pylons_cache
+
+
+func get_barrier_pylon_positions_world() -> Array[Vector3]:
+	return get_barrier_pylon_positions_at(global_position)
 
 
 func get_aim_target_position(from_pos: Vector3) -> Vector3:
 	if kind == Kind.LASER_BARRIER_GATE:
-		var pylons: Array[Vector3] = get_barrier_pylon_positions_world()
-		var d0: float = Vector2(pylons[0].x - from_pos.x, pylons[0].y - from_pos.y).length_squared()
-		var d1: float = Vector2(pylons[1].x - from_pos.x, pylons[1].y - from_pos.y).length_squared()
-		return pylons[0] if d0 <= d1 else pylons[1]
+		var dir := Vector3(cos(barrier_angle), sin(barrier_angle), 0.0)
+		var gp: Vector3 = global_position
+		var p0: Vector3 = gp - dir * barrier_half_span
+		var p1: Vector3 = gp + dir * barrier_half_span
+		var d0: float = Vector2(p0.x - from_pos.x, p0.y - from_pos.y).length_squared()
+		var d1: float = Vector2(p1.x - from_pos.x, p1.y - from_pos.y).length_squared()
+		return p0 if d0 <= d1 else p1
 	return global_position
 
 
@@ -1257,13 +1288,14 @@ func apply_damage(amount: float) -> bool:
 	if _hit_flash_cd <= 0.0:
 		_hit_flash_timer = 0.055
 		_hit_flash_cd = 0.14
-		if _rock_mesh_inst != null and _mat_hit_flash != null:
-			_rock_mesh_inst.material_override = _mat_hit_flash
+		if _mat_hit_flash != null:
+			if _rock_mesh_inst != null:
+				_rock_mesh_inst.material_override = _mat_hit_flash
+			if _extra_hull_inst != null:
+				_extra_hull_inst.material_override = _mat_hit_flash
 	if kind == Kind.ENEMY_BOSS_3D and not boss_enraged and hp > 0.0 and hp <= max_hp * 0.45:
-		boss_enraged = true
 		fire_interval = maxf(0.58, fire_interval * 0.68)
-		if _rock_mesh_inst != null:
-			_rock_mesh_inst.set_instance_shader_parameter("rage_seam_boost", 0.55)
+		set_boss_enraged_visual(true)
 	if hp <= 0.0:
 		is_destroyed = true
 		return true
@@ -1283,8 +1315,11 @@ func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_
 
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer -= delta
-		if _hit_flash_timer <= 0.0 and _rock_mesh_inst != null and _base_rock_mat != null:
-			_rock_mesh_inst.material_override = _base_rock_mat
+		if _hit_flash_timer <= 0.0 and _base_rock_mat != null:
+			if _rock_mesh_inst != null:
+				_rock_mesh_inst.material_override = _base_rock_mat
+			if _extra_hull_inst != null:
+				_extra_hull_inst.material_override = _base_rock_mat
 
 	# Магнитное притяжение сфер и бонусов к 3D-глайдеру (у Квантовых Кристаллов увеличенный радиус захвата)
 	if is_pickup_orb():

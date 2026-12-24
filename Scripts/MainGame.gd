@@ -673,6 +673,24 @@ func _update_menu_demo_3d(delta: float) -> void:
 			sb.shadow_size = int(round(lerpf(11.0, 16.0, breath)))
 
 
+func _get_wave_speed_add() -> float:
+	var speed_wave: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
+	return minf(float(speed_wave - 1) * 1.45, 24.65) + minf(maxf(0.0, float(speed_wave - 18)) * 0.38, 13.5)
+
+
+func _get_mode_speed_mult() -> float:
+	if _game_mode == GameConfig.GameMode.ASSAULT:
+		return 1.18
+	if _game_mode == GameConfig.GameMode.HYPER_SLALOM:
+		return 1.14
+	return 1.0
+
+
+func _explode_barrier_pylons(pylon_a: Vector3, pylon_b: Vector3, col: Color, rad: float = 1.32) -> void:
+	_fx3d.spawn_ship_explosion(pylon_a, rad, col, false)
+	_fx3d.spawn_ship_explosion(pylon_b, rad, col, false)
+
+
 func _update_gameplay_3d(delta: float) -> void:
 	var is_tunnel: bool = _tunnel_timer > 0.0
 	var is_hyper: bool = _hyper_timer > 0.0
@@ -730,11 +748,8 @@ func _update_gameplay_3d(delta: float) -> void:
 				_show_banner("ВОЛНА %d — СКОРОСТЬ ПОТОКА РАСТЁТ!" % _wave, Color(0.32, 0.96, 1.0), 2.3)
 
 	# Скорость полёта сквозь 3D-космос с плавной инерцией тяги (без резких однокадровых скачков при Гиперскорости, выходе из Туннеля и смене волны!)
-	var speed_wave: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
-	var base_w_add: float = minf(float(speed_wave - 1) * 1.45, 24.65)
-	var late_w_add: float = minf(maxf(0.0, float(speed_wave - 18)) * 0.38, 13.5)
-	var wave_speed_add: float = base_w_add + late_w_add
-	var mode_mult: float = 1.18 if _game_mode == GameConfig.GameMode.ASSAULT else (1.14 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
+	var wave_speed_add: float = _get_wave_speed_add()
+	var mode_mult: float = _get_mode_speed_mult()
 	var speed_mult: float = 1.80 if is_tunnel else (1.50 if is_hyper else 1.0)
 	var target_total_mult: float = mode_mult * speed_mult
 	var target_forward_speed: float = (_base_forward_speed + wave_speed_add) * target_total_mult
@@ -1309,9 +1324,12 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 	var is_boss: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D
 	var is_sniper: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_SNIPER_3D
 	var is_barrier: bool = ent.is_laser_barrier()
-	var barrier_pylons: Array[Vector3] = []
+	var bar_p0 := Vector3.ZERO
+	var bar_p1 := Vector3.ZERO
 	if is_barrier:
-		barrier_pylons = ent.get_barrier_pylon_positions_world()
+		var bp: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+		bar_p0 = bp[0]
+		bar_p1 = bp[1]
 	var is_interceptor: bool = ent.kind == SpaceEntity3D.Kind.ENEMY_INTERCEPTOR or is_sniper
 	var is_minion: bool = ent.is_boss_minion
 	_stat_destroyed += 1
@@ -1335,8 +1353,7 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 
 	ent.queue_free()
 	if is_barrier:
-		for py_w: Vector3 in barrier_pylons:
-			_fx3d.spawn_ship_explosion(py_w, 1.35, exp_col, false)
+		_explode_barrier_pylons(bar_p0, bar_p1, exp_col, 1.35)
 	elif is_boss or is_interceptor:
 		_fx3d.spawn_ship_explosion(pos, rad, exp_col, is_boss)
 	else:
@@ -1451,11 +1468,15 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 		if ent == null or ent.is_queued_for_deletion():
 			continue
 
+		var prev_ent_pos: Vector3 = ent.global_position
 		if not ent.update_entity(delta, speed_mult, g_pos, magnet_r):
 			ent.queue_free()
 			continue
 
-		var dist: float = g_pos.distance_to(ent.global_position)
+		var cur_ent_pos: Vector3 = ent.global_position
+		var crossed_z: bool = (prev_ent_pos.z <= g_pos.z and cur_ent_pos.z >= g_pos.z)
+		var swept_dz: float = 0.0 if crossed_z else minf(absf(cur_ent_pos.z - g_pos.z), absf(prev_ent_pos.z - g_pos.z))
+		var swept_dist: float = sqrt(_point_to_segment_dist_sq(g_pos, prev_ent_pos, cur_ent_pos))
 
 		# 1. 3D Чёрная дыра -> Прорыв в 3D Гипер-туннель:
 		#    - Если игрок целится в воронку, лёгкая гравитационная воронка помогает уверенно влететь в ядро (r <= 3.75м)
@@ -1463,26 +1484,25 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 		if ent.kind == SpaceEntity3D.Kind.BLACK_HOLE_PORTAL:
 			if ent.is_destroyed:
 				continue
-			var dz_bh: float = absf(ent.global_position.z - g_pos.z)
-			var delta_xy := Vector2(ent.global_position.x - g_pos.x, ent.global_position.y - g_pos.y)
+			var delta_xy := Vector2(cur_ent_pos.x - g_pos.x, cur_ent_pos.y - g_pos.y)
 			var xy_dist: float = delta_xy.length()
-			if xy_dist > 0.4 and xy_dist < 8.8 and dz_bh < 12.0 and not _glider.is_barrel_rolling():
+			if xy_dist > 0.4 and xy_dist < 8.8 and swept_dz < 12.0 and not _glider.is_barrel_rolling():
 				var dir_xy: Vector2 = delta_xy / xy_dist
-				var target_dist: float = Vector2(ent.global_position.x - _glider.target_pos.x, ent.global_position.y - _glider.target_pos.y).length()
+				var target_dist: float = Vector2(cur_ent_pos.x - _glider.target_pos.x, cur_ent_pos.y - _glider.target_pos.y).length()
 				var steering_away: bool = (target_dist > xy_dist + 0.35) or (_glider.current_vel.dot(dir_xy) < -1.2)
 				var falloff: float = clampf(1.0 - xy_dist / 8.8, 0.18, 1.0)
 				var pull_speed: float = (0.45 if steering_away else 2.85) * falloff
 				_glider.move_target_by_delta(dir_xy * pull_speed * delta)
-			if dz_bh <= 4.4 and xy_dist <= 3.75 and not _glider.is_barrel_rolling():
+			if swept_dz <= 4.4 and xy_dist <= 3.75 and not _glider.is_barrel_rolling():
 				ent.is_destroyed = true
-				var bh_pos: Vector3 = ent.global_position
+				var bh_pos: Vector3 = cur_ent_pos
 				ent.queue_free()
 				_enter_hyper_tunnel(bh_pos)
 			continue
 
-		# 1b. Кольцо ускорения
+		# 1b. Кольцо ускорения (непрерывная swept-проверка по Z исключает пропуск кольца на высокой скорости!)
 		if ent.kind == SpaceEntity3D.Kind.BOOST_RING_3D:
-			if not ent.is_destroyed and absf(ent.position.z - g_pos.z) < 2.2 and Vector2(ent.position.x - g_pos.x, ent.position.y - g_pos.y).length() <= ent.radius + 0.85:
+			if not ent.is_destroyed and swept_dz < 2.2 and Vector2(cur_ent_pos.x - g_pos.x, cur_ent_pos.y - g_pos.y).length() <= ent.radius + 0.85:
 				ent.is_destroyed = true
 				_stat_rings += 1
 				_increment_combo()
@@ -1493,28 +1513,31 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 				_add_hyper_charge(18.0 if is_slalom else 12.0)
 				_boost_fov_kick = 7.5 if is_slalom else 6.5
 				_audio.play_weapon_pickup()
-				_fx3d.spawn_engine_wake_ring(ent.global_position, Color(0.28, 1.0, 0.78))
+				_fx3d.spawn_engine_wake_ring(cur_ent_pos, Color(0.28, 1.0, 0.78))
 				var ring_tag: String = "СЛАЛОМ" if is_slalom else "УСКОРЕНИЕ"
-				_spawn_floating_3d_text(ent.global_position, "%s +%d • +1 КР!" % [ring_tag, ring_pts], Color(0.32, 1.0, 0.78))
+				_spawn_floating_3d_text(cur_ent_pos, "%s +%d • +1 КР!" % [ring_tag, ring_pts], Color(0.32, 1.0, 0.78))
 				ent.queue_free()
 			continue
 
 		# 2. Подбор энергетических сфер и капсул вооружения
 		if ent.is_pickup_orb():
-			if dist <= ent.radius + glider_hit_r + 0.55:
+			if swept_dist <= ent.radius + glider_hit_r + 0.55:
 				_collect_orb(ent)
 			continue
 
 		# 3. Огонь вражеских 3D-кораблей и столкновения / виражи с угрозами
 		if ent.is_enemy_ship() and not is_invulnerable_warp:
 			ent.fire_cooldown -= delta
-			if ent.fire_cooldown <= 0.0 and ent.global_position.z < -8.0 and ent.global_position.z > -95.0:
+			if ent.fire_cooldown <= 0.0 and cur_ent_pos.z < -8.0 and cur_ent_pos.z > -95.0:
 				ent.fire_cooldown = ent.fire_interval
 				_fire_enemy_weapons_3d(ent)
 
 		if ent.is_hostile():
 			if ent.is_laser_barrier():
-				var pylons_w: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+				var step_dz: float = cur_ent_pos.z - prev_ent_pos.z
+				var t_cross: float = clampf((g_pos.z - prev_ent_pos.z) / step_dz, 0.0, 1.0) if absf(step_dz) > 0.0001 else 1.0
+				var eval_center: Vector3 = prev_ent_pos.lerp(cur_ent_pos, t_cross)
+				var pylons_w: Array[Vector3] = ent.get_barrier_pylon_positions_at(eval_center)
 				var beam_dist: float = sqrt(_point_to_segment_dist_sq(g_pos, pylons_w[0], pylons_w[1]))
 				var pylon_hit: bool = (g_pos.distance_to(pylons_w[0]) <= 1.15 + glider_hit_r) or (g_pos.distance_to(pylons_w[1]) <= 1.15 + glider_hit_r)
 				var beam_hit: bool = beam_dist <= 0.68 + glider_hit_r * 0.72
@@ -1523,17 +1546,17 @@ func _update_entities_3d(delta: float, speed_mult: float, is_invulnerable_warp: 
 						_on_meteor_destroyed(ent)
 					else:
 						_on_glider_hit_meteor(ent)
-				elif not ent.grazed and absf(ent.global_position.z - g_pos.z) < 2.2 and beam_dist <= 0.72 + graze_r:
+				elif not ent.grazed and swept_dz < 2.2 and beam_dist <= 0.72 + graze_r:
 					ent.grazed = true
-					_trigger_graze_bonus(g_pos.lerp(ent.global_position, 0.5))
-			elif dist <= ent.radius + glider_hit_r:
+					_trigger_graze_bonus(g_pos.lerp(eval_center, 0.5))
+			elif swept_dist <= ent.radius + glider_hit_r:
 				if is_invulnerable_warp and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
 					_on_meteor_destroyed(ent)
 				else:
 					_on_glider_hit_meteor(ent)
-			elif not ent.grazed and absf(ent.global_position.z - g_pos.z) < 2.2 and dist <= ent.radius + graze_r:
+			elif not ent.grazed and swept_dz < 2.2 and swept_dist <= ent.radius + graze_r:
 				ent.grazed = true
-				_trigger_graze_bonus(ent.global_position)
+				_trigger_graze_bonus(cur_ent_pos)
 
 
 func _trigger_graze_bonus(threat_pos: Vector3) -> void:
@@ -1761,14 +1784,20 @@ func _on_glider_hit_meteor(ent: SpaceEntity3D) -> void:
 			ent.queue_free()
 			_fx3d.spawn_hit_spark(pos, Color(0.32, 0.96, 1.0))
 		return
+	var is_barrier_hit: bool = ent.is_laser_barrier()
+	var hit_p0 := Vector3.ZERO
+	var hit_p1 := Vector3.ZERO
+	if is_barrier_hit:
+		var h_bp: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+		hit_p0 = h_bp[0]
+		hit_p1 = h_bp[1]
 	if ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D:
 		ent.is_destroyed = true
 		ent.queue_free()
 	if ent.kind == SpaceEntity3D.Kind.ENEMY_BOSS_3D:
 		_fx3d.spawn_plasma_blast(pos, rad * 0.65, Color(1.0, 0.35, 0.45))
-	elif ent.is_laser_barrier():
-		for py_w: Vector3 in ent.get_barrier_pylon_positions_world():
-			_fx3d.spawn_ship_explosion(py_w, 1.30, Color(1.0, 0.35, 0.45), false)
+	elif is_barrier_hit:
+		_explode_barrier_pylons(hit_p0, hit_p1, Color(1.0, 0.35, 0.45), 1.30)
 	elif ent.is_enemy_ship():
 		_fx3d.spawn_ship_explosion(pos, rad, Color(1.0, 0.35, 0.45), false)
 	else:
@@ -1843,7 +1872,10 @@ func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 		var ent := child as SpaceEntity3D
 		if ent != null and ent.is_hostile() and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D and not ent.is_destroyed and not ent.is_queued_for_deletion():
 			ent.is_destroyed = true
-			if ent.is_enemy_ship() or ent.is_laser_barrier():
+			if ent.is_laser_barrier():
+				var t_bp: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+				_explode_barrier_pylons(t_bp[0], t_bp[1], Color(0.75, 0.35, 1.0), 1.30)
+			elif ent.is_enemy_ship():
 				_fx3d.spawn_ship_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
 			else:
 				_fx3d.spawn_meteor_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
@@ -2026,6 +2058,7 @@ func _clear_world_entities() -> void:
 	_banner_timer = 0.0
 	if _lbl_banner != null:
 		_lbl_banner.visible = false
+	_prev_wingtips.clear()
 	_frame_entities.clear()
 	for c: Node in _entities_root.get_children():
 		c.queue_free()
@@ -2138,11 +2171,9 @@ func _start_new_run() -> void:
 	_tunnel_timer = 0.0
 	_sector_index = (_wave - 1) % 4
 	_env3d.set_sector_palette(_sector_index)
-	var init_speed_w: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
-	var init_w_add: float = minf(float(init_speed_w - 1) * 1.45, 24.65) + minf(maxf(0.0, float(init_speed_w - 18)) * 0.38, 13.5)
-	var init_mode_m: float = 1.18 if _game_mode == GameConfig.GameMode.ASSAULT else (1.14 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
+	var init_mode_m: float = _get_mode_speed_mult()
 	_smoothed_speed_mult = init_mode_m
-	_smoothed_forward_speed = (_base_forward_speed + init_w_add) * init_mode_m
+	_smoothed_forward_speed = (_base_forward_speed + _get_wave_speed_add()) * init_mode_m
 	_cam_thrust_z = 9.95
 
 	# Начальный бонус арсенала на борту: Плазма+ и 3 ракеты (Овердрайв зарабатывается подбором 2-го оружия в полёте!)

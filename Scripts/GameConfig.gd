@@ -412,7 +412,7 @@ static func get_mode_title(mode: GameMode) -> String:
 static func get_mode_subtitle(mode: GameMode) -> String:
 	match mode:
 		GameMode.ASSAULT:
-			return "Экстремальный поток: +22% скорость и плотность угроз"
+			return "Экстремальный поток: +18% скорость и плотность угроз"
 		GameMode.BOSS_RUSH:
 			return "Серия дуэлей со всеми 3D-Боссами и туннелями снабжения"
 		GameMode.HYPER_SLALOM:

@@ -28,8 +28,6 @@ var _jet_left: MeshInstance3D
 var _jet_right: MeshInstance3D
 var _jet_mat: ShaderMaterial
 
-var _wing_strip_left: MeshInstance3D
-var _wing_strip_right: MeshInstance3D
 var _wing_strip_mat: StandardMaterial3D
 var _high_detail_inst: MeshInstance3D
 var _mat_hull: ShaderMaterial
@@ -149,11 +147,10 @@ func _build_glider_3d_model() -> void:
 	_hull_root.add_child(cockpit)
 
 	# 4. Неоновые световоды вдоль кромок крыльев, V-килей и винглетов
-	_wing_strip_left = MeshInstance3D.new()
-	_wing_strip_left.mesh = glider_meshes["neon"] as ArrayMesh
-	_wing_strip_left.material_override = _wing_strip_mat
-	_hull_root.add_child(_wing_strip_left)
-	_wing_strip_right = _wing_strip_left
+	var neon_mi := MeshInstance3D.new()
+	neon_mi.mesh = glider_meshes["neon"] as ArrayMesh
+	neon_mi.material_override = _wing_strip_mat
+	_hull_root.add_child(neon_mi)
 
 	# 5. Микро-детализация корпуса (пилоны, радиаторы, киль) — включается на Высокой графике (МАКС)
 	_high_detail_inst = MeshInstance3D.new()

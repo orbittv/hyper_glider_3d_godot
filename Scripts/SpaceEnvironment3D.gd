@@ -255,7 +255,6 @@ func _setup_world_environment() -> void:
 
 	_world_env.environment = env
 	add_child(_world_env)
-	set_sector_palette(0)
 
 
 func _setup_lighting() -> void:
@@ -434,6 +433,7 @@ func _setup_hyper_tunnel() -> void:
 	void_sp.rings = 12
 	var void_mat := StandardMaterial3D.new()
 	void_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	void_mat.disable_fog = true
 	void_mat.albedo_color = Color(0.0, 0.0, 0.0, 1.0)
 	_tunnel_void_sphere_inst.mesh = void_sp
 	_tunnel_void_sphere_inst.material_override = void_mat
@@ -454,14 +454,14 @@ func _setup_hyper_tunnel() -> void:
 	_tunnel_accretion_disk_inst.rotation_degrees = Vector3(76.0, 11.0, -8.0)
 	_tunnel_singularity_root.add_child(_tunnel_accretion_disk_inst)
 
-	# 6 рельефных 3D-арок Гипер-туннеля с внутренними пилонами (создают выразительный архитектурный ритм стен!)
+	# 5 деликатных полупрозрачных 3D-арок Гипер-туннеля (мягкий ориентир глубины без мелькания и нагрузки на глаза)
 	_tunnel_rings_root = Node3D.new()
 	_tunnel_rings_root.visible = false
 	add_child(_tunnel_rings_root)
 
 	var arch_mesh: ArrayMesh = _build_tunnel_arch_mesh()
 
-	for i: int in range(6):
+	for i: int in range(5):
 		var ring_inst := MeshInstance3D.new()
 		ring_inst.mesh = arch_mesh
 		var r_mat := StandardMaterial3D.new()
@@ -470,13 +470,14 @@ func _setup_hyper_tunnel() -> void:
 		r_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		r_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		r_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		r_mat.disable_fog = true
 		r_mat.render_priority = -1
 		var hue: float = fmod(0.52 + float(i) * 0.08, 1.0)
-		var base_col := Color.from_hsv(hue, 0.62, 0.96, 0.40)
+		var base_col := Color.from_hsv(hue, 0.58, 0.88, 0.16)
 		r_mat.albedo_color = base_col
 		ring_inst.material_override = r_mat
 		ring_inst.rotation = Vector3(0.0, 0.0, float(i) * 0.35)
-		ring_inst.position = Vector3(0.0, 0.0, -20.0 - float(i) * 28.5)
+		ring_inst.position = Vector3(0.0, 0.0, -24.0 - float(i) * 34.0)
 		_tunnel_rings_root.add_child(ring_inst)
 		_tunnel_ring_nodes.append(ring_inst)
 		_tunnel_ring_mats.append(r_mat)
@@ -484,14 +485,14 @@ func _setup_hyper_tunnel() -> void:
 
 
 func _build_tunnel_arch_mesh() -> ArrayMesh:
-	# Строим 32-сегментную гранёную арку в плоскости XY + 6 внутренних sci-fi рёбер-пилонов (1 draw call на всю арку!)
+	# Тонкая изящная 32-сегментная арка в плоскости XY с 6 компактными внутренними засечками (1 draw call на арку)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var segs: int = 32
-	var r_in: float = 13.52
-	var r_mid: float = 13.84
-	var r_out: float = 14.16
-	var hz: float = 0.24
+	var r_in: float = 13.72
+	var r_mid: float = 13.88
+	var r_out: float = 14.04
+	var hz: float = 0.15
 
 	for i: int in range(segs):
 		var a0: float = float(i) * TAU / float(segs)
@@ -508,7 +509,6 @@ func _build_tunnel_arch_mesh() -> ArrayMesh:
 		var p0_out := Vector3(d0.x * r_out, d0.y * r_out, 0.0)
 		var p1_out := Vector3(d1.x * r_out, d1.y * r_out, 0.0)
 
-		# Фронтальная и внутренняя скошенные грани арки
 		st.add_vertex(p0_in); st.add_vertex(p1_in); st.add_vertex(p1_front)
 		st.add_vertex(p0_in); st.add_vertex(p1_front); st.add_vertex(p0_front)
 		st.add_vertex(p0_front); st.add_vertex(p1_front); st.add_vertex(p1_out)
@@ -516,16 +516,16 @@ func _build_tunnel_arch_mesh() -> ArrayMesh:
 		st.add_vertex(p0_in); st.add_vertex(p1_back); st.add_vertex(p1_in)
 		st.add_vertex(p0_in); st.add_vertex(p0_back); st.add_vertex(p1_back)
 
-	# 6 выступающих внутрь направляющих клиньев ускорителя
+	# 6 компактных направляющих засечек по внутреннему контуру арки
 	for k: int in range(6):
 		var ak: float = float(k) * TAU / 6.0
 		var dir := Vector2(cos(ak), sin(ak))
 		var tang := Vector2(-dir.y, dir.x)
-		var base_l := Vector3(dir.x * 13.62 - tang.x * 0.36, dir.y * 13.62 - tang.y * 0.36, 0.0)
-		var base_r := Vector3(dir.x * 13.62 + tang.x * 0.36, dir.y * 13.62 + tang.y * 0.36, 0.0)
-		var base_f := Vector3(dir.x * 13.56, dir.y * 13.56, 0.44)
-		var base_b := Vector3(dir.x * 13.56, dir.y * 13.56, -0.44)
-		var tip := Vector3(dir.x * 12.18, dir.y * 12.18, 0.0)
+		var base_l := Vector3(dir.x * 13.76 - tang.x * 0.24, dir.y * 13.76 - tang.y * 0.24, 0.0)
+		var base_r := Vector3(dir.x * 13.76 + tang.x * 0.24, dir.y * 13.76 + tang.y * 0.24, 0.0)
+		var base_f := Vector3(dir.x * 13.72, dir.y * 13.72, 0.26)
+		var base_b := Vector3(dir.x * 13.72, dir.y * 13.72, -0.26)
+		var tip := Vector3(dir.x * 13.06, dir.y * 13.06, 0.0)
 
 		st.add_vertex(base_l); st.add_vertex(base_f); st.add_vertex(tip)
 		st.add_vertex(base_f); st.add_vertex(base_r); st.add_vertex(tip)
@@ -693,11 +693,11 @@ func set_sector_palette(sector_idx: int) -> void:
 			_moon_ring_inst.rotation_degrees = Vector3(66.0, -22.0 * flip_x, 16.0 * flip_x)
 	if _hyper_tunnel_mat != null:
 		_hyper_tunnel_mat.set_shader_parameter("wall_style", _sector_index)
-		_hyper_tunnel_mat.set_shader_parameter("primary_color", Color(pal["core"]).darkened(0.12))
-		_hyper_tunnel_mat.set_shader_parameter("secondary_color", Color(pal["neb_b"]).lightened(0.28))
+		_hyper_tunnel_mat.set_shader_parameter("primary_color", Color(pal["core"]).darkened(0.22))
+		_hyper_tunnel_mat.set_shader_parameter("secondary_color", Color(pal["neb_b"]).lightened(0.18))
 	for r_i: int in range(_tunnel_ring_base_colors.size()):
-		var arch_c: Color = Color(pal["core"]).lightened(0.18) if (r_i % 2 == 0) else Color(pal["neb_b"]).lightened(0.46)
-		_tunnel_ring_base_colors[r_i] = Color(arch_c.r, arch_c.g, arch_c.b, 0.42)
+		var arch_c: Color = Color(pal["core"]).lightened(0.10) if (r_i % 2 == 0) else Color(pal["neb_b"]).lightened(0.38)
+		_tunnel_ring_base_colors[r_i] = Color(arch_c.r, arch_c.g, arch_c.b, 0.17)
 		if r_i < _tunnel_ring_mats.size() and _tunnel_ring_mats[r_i] != null:
 			_tunnel_ring_mats[r_i].albedo_color = _tunnel_ring_base_colors[r_i]
 	if _tunnel_singularity_mat != null:
@@ -791,13 +791,13 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 		_sky_mat.set_shader_parameter("warp_factor", _hyper_blend)
 		_sky_mat.set_shader_parameter("tunnel_factor", _singularity_blend)
 	if _world_env != null and _world_env.environment != null:
-		_world_env.environment.fog_enabled = not is_tunnel
+		_world_env.environment.fog_enabled = (not is_tunnel and _singularity_blend <= 0.02)
 
 	if _hyper_tunnel_mesh_inst != null and _hyper_tunnel_mat != null and not _warmup_active:
 		_hyper_tunnel_mesh_inst.visible = _tunnel_blend > 0.01
 		_hyper_tunnel_mat.set_shader_parameter("tunnel_intensity", _tunnel_blend)
-		_hyper_tunnel_mat.set_shader_parameter("rainbow_mode", 0.65 if is_tunnel else 0.25)
-		_hyper_tunnel_mat.set_shader_parameter("scroll_speed", 2.4 if is_tunnel else 1.8)
+		_hyper_tunnel_mat.set_shader_parameter("rainbow_mode", 0.55 if is_tunnel else 0.25)
+		_hyper_tunnel_mat.set_shader_parameter("scroll_speed", 1.95 if is_tunnel else 1.55)
 
 	if _tunnel_singularity_root != null and _tunnel_singularity_mat != null and not _warmup_active:
 		var show_sing: bool = _singularity_blend > 0.01
@@ -816,20 +816,20 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 	if _tunnel_rings_root != null:
 		_tunnel_rings_root.visible = is_tunnel or _tunnel_blend > 0.25
 		if _tunnel_rings_root.visible:
-			var ring_speed: float = forward_speed * 0.98
+			var ring_speed: float = forward_speed * 0.78
 			for i: int in range(_tunnel_ring_nodes.size()):
 				var rn: MeshInstance3D = _tunnel_ring_nodes[i]
 				rn.position.z += ring_speed * delta
-				if rn.position.z > 14.0:
-					rn.position.z -= 171.0
-				# Согласуем радиус и прозрачность 3D-арок с гравитационной воронкой туннеля (в плоскости XY)
+				if rn.position.z > 12.0:
+					rn.position.z -= 170.0
+				# Согласуем радиус и прозрачность 3D-арок с гравитационной воронкой туннеля и плавно гасим их заранее перед камерой
 				var depth_t: float = clampf((23.0 - rn.position.z) / 210.0, 0.0, 1.0)
 				var funnel: float = smoothstep(0.38, 1.0, depth_t)
 				var r_scale: float = lerpf(1.0, 0.56, funnel * funnel)
 				rn.scale = Vector3(r_scale, r_scale, 1.0)
-				rn.rotation.z += delta * (0.26 if i % 2 == 0 else -0.20)
-				var far_fade: float = clampf((rn.position.z + 168.0) / 48.0, 0.0, 1.0)
-				var near_fade: float = clampf((14.0 - rn.position.z) / 18.0, 0.0, 1.0)
+				rn.rotation.z += delta * (0.16 if i % 2 == 0 else -0.13)
+				var far_fade: float = clampf((rn.position.z + 168.0) / 52.0, 0.0, 1.0)
+				var near_fade: float = clampf((-4.0 - rn.position.z) / 26.0, 0.0, 1.0)
 				var base_c: Color = _tunnel_ring_base_colors[i]
 				_tunnel_ring_mats[i].albedo_color = Color(base_c.r, base_c.g, base_c.b, base_c.a * far_fade * near_fade * _tunnel_blend)
 

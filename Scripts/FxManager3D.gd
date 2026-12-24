@@ -54,6 +54,16 @@ static func get_shared_smoke_material() -> ShaderMaterial:
 	return _shared_smoke_mat
 
 
+static func get_shared_wreck_material() -> StandardMaterial3D:
+	_ensure_meshes()
+	return _wreck_material
+
+
+static func get_shared_shard_material() -> StandardMaterial3D:
+	_ensure_meshes()
+	return _shard_materials[0] if not _shard_materials.is_empty() else null
+
+
 func _exit_tree() -> void:
 	_effects.clear()
 	_free_nodes.clear()
@@ -374,7 +384,7 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 			"rot": Vector3(randf_range(-7.5, 7.5), randf_range(-7.5, 7.5), randf_range(-7.5, 7.5)),
 			"age": 0.0,
 			"duration": randf_range(0.68, 1.05),
-			"start_scale": shard_s
+			"base_scale": shard.scale
 		})
 
 	# 5. Огненные искры разлёта
@@ -464,7 +474,7 @@ func spawn_ship_explosion(world_pos: Vector3, base_radius: float, theme_col: Col
 			"rot": Vector3(randf_range(-9.5, 9.5), randf_range(-9.5, 9.5), randf_range(-9.5, 9.5)),
 			"age": 0.0,
 			"duration": randf_range(0.78, 1.22),
-			"start_scale": deb_s
+			"base_scale": deb.scale
 		})
 
 	# 6. Веер раскалённых скоростных искр двигателя/боекомплекта
@@ -475,7 +485,7 @@ func spawn_hit_spark(world_pos: Vector3, col: Color) -> void:
 	_ensure_meshes()
 	var spark: MeshInstance3D = _acquire_fx_node(_sphere_mesh, null, 1.0, Color(col.r, col.g, col.b, 0.85))
 	spark.position = world_pos
-	spark.scale = Vector3.ONE * 0.24
+	spark.scale = Vector3.ONE * 0.22
 
 	_effects.append({
 		"type": FxType.SPHERE_EXPAND,
@@ -633,10 +643,10 @@ func update_effects(delta: float) -> void:
 				var rot: Vector3 = fx["rot"]
 				node.position += vel * delta
 				node.rotation += rot * delta
-				# Осколки сохраняют полный сочный размер первые 55% полёта и затем плавно тают
+				# Осколки сохраняют полный сочный размер и индивидуальные пропорции первые 55% полёта, затем плавно тают
 				var shrink_t: float = clampf((t - 0.55) / 0.45, 0.0, 1.0)
-				var s_deb: float = float(fx["start_scale"]) * (1.0 - shrink_t * 0.92)
-				node.scale = Vector3.ONE * maxf(0.03, s_deb)
+				var base_sc: Vector3 = fx.get("base_scale", Vector3.ONE * 0.5) as Vector3
+				node.scale = base_sc * maxf(0.04, 1.0 - shrink_t * 0.92)
 			FxType.SMOKE_PUFF:
 				var s_vel: Vector3 = fx["vel"]
 				node.position += s_vel * (1.0 - t * 0.45) * delta

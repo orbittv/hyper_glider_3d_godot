@@ -178,6 +178,14 @@ static func _ensure_shared_resources() -> void:
 	_grad_enemy_trail.set_color(_grad_enemy_trail.get_point_count() - 1, Color(0.92, 0.08, 0.45, 0.0))
 
 
+func _exit_tree() -> void:
+	target_entity = null
+	_ribbon_trail = null
+	_core_mesh = null
+	_trail_mesh = null
+	_visual_root = null
+
+
 func _ensure_visual_nodes() -> void:
 	if _visual_root != null:
 		return
@@ -232,13 +240,17 @@ func convert_to_reflected_player_bolt(new_vel: Vector3, new_damage: float) -> vo
 	is_enemy = false
 	kind = Kind.PLASMA_HEAVY
 	damage = new_damage
-	hit_radius = 1.05
-	splash_radius = 3.2
+	hit_radius = 1.15
+	splash_radius = 3.6
 	lifetime = 2.4
 	age = 0.0
 	velocity = new_vel
 	target_entity = null
-	_configure_plasma_visual(true)
+	_configure_plasma_visual(true, true)
+	if velocity.length_squared() > 1.0 and _visual_root != null:
+		var fwd: Vector3 = velocity.normalized()
+		if absf(fwd.dot(Vector3.UP)) < 0.98:
+			_visual_root.look_at(global_position + fwd, Vector3.UP)
 
 
 func setup_projectile(
@@ -297,12 +309,12 @@ func setup_projectile(
 			_configure_enemy_bolt_visual()
 
 
-func _configure_plasma_visual(is_heavy: bool) -> void:
+func _configure_plasma_visual(is_heavy: bool, is_golden_deflect: bool = false) -> void:
 	var scale_mult: float = 1.42 if is_heavy else 0.96
 	_core_mesh.visible = true
 	_core_mesh.mesh = _sphere_core_mesh
 	_core_mesh.material_override = _mat_plasma_orb
-	var p_col: Color = Color(0.22, 1.0, 0.56, 0.98) if is_heavy else Color(0.14, 0.90, 1.0, 0.95)
+	var p_col: Color = Color(1.0, 0.86, 0.24, 0.99) if is_golden_deflect else (Color(0.22, 1.0, 0.56, 0.98) if is_heavy else Color(0.14, 0.90, 1.0, 0.95))
 	_core_mesh.set_instance_shader_parameter("plasma_color", p_col)
 	_core_mesh.set_instance_shader_parameter("core_sharpness", 4.4 if is_heavy else 5.2)
 	_core_mesh.rotation = Vector3.ZERO
