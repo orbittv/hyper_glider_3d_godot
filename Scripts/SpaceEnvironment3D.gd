@@ -5,7 +5,8 @@ extends Node3D
 ## 3D-поток мелькающих мимо глайдера звёзд (MultiMeshInstance3D с растяжением в варп-линии)
 ## и огромный цилиндрический 3D Гипер-туннель (HyperTunnel3D.gdshader) для пролёта сквозь Чёрную дыру.
 
-const STAR_COUNT: int = 340
+const STAR_COUNT: int = 420
+const BASE_STAR_COUNT: int = 340
 const STAR_MIN_Z: float = -185.0
 const STAR_MAX_Z: float = 16.0
 const STAR_SPREAD_X: float = 34.0
@@ -240,6 +241,18 @@ func _setup_world_environment() -> void:
 	env.glow_hdr_threshold = 1.12
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 
+	# Глубинная космическая дымка на дальнем горизонте (118..176 м, без влияния на небо и планеты):
+	# бесшовно проявляет налетающие астероиды и врагов из глубины без резкого pop-in!
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 118.0
+	env.fog_depth_end = 176.0
+	env.fog_depth_curve = 1.35
+	env.fog_density = 0.92
+	env.fog_sky_affect = 0.0
+	env.fog_light_color = Color(0.05, 0.09, 0.19)
+	env.fog_light_energy = 0.85
+
 	_world_env.environment = env
 	add_child(_world_env)
 	set_sector_palette(0)
@@ -274,18 +287,23 @@ func _setup_3d_starfield() -> void:
 	_star_multimesh_inst.custom_aabb = AABB(Vector3(-56.0, -56.0, -210.0), Vector3(112.0, 112.0, 245.0))
 	add_child(_star_multimesh_inst)
 
-	# Матрицы всех 340 звёзд задаются 1 раз при старте; бесконечная прокрутка и варп-растяжение идут на GPU в StarStreak3D.gdshader!
+	# Матрицы всех 420 частиц (340 дальних звёзд + 80 микро-пылинок скорости среднего плана) задаются 1 раз при старте;
+	# бесконечная прокрутка и варп-растяжение идут на GPU в StarStreak3D.gdshader (1 draw call, 0 CPU на кадр)!
 	for i: int in range(STAR_COUNT):
-		var pos: Vector3 = _random_star_position(randf_range(STAR_MIN_Z, STAR_MAX_Z))
-		var s: float = randf_range(0.65, 1.75)
+		var is_mid_dust: bool = (i >= BASE_STAR_COUNT)
+		var z_val: float = randf_range(STAR_MIN_Z, STAR_MAX_Z)
+		var pos: Vector3 = _random_mid_dust_position(z_val) if is_mid_dust else _random_star_position(z_val)
+		var s: float = randf_range(0.28, 0.54) if is_mid_dust else randf_range(0.65, 1.75)
+		var alpha_min: float = 0.32 if is_mid_dust else 0.50
+		var alpha_max: float = 0.56 if is_mid_dust else 0.92
 		var tint_choice: float = randf()
 		var c: Color
 		if tint_choice < 0.55:
-			c = Color(0.72, 0.93, 1.0, randf_range(0.50, 0.92))
+			c = Color(0.72, 0.93, 1.0, randf_range(alpha_min, alpha_max))
 		elif tint_choice < 0.82:
-			c = Color(1.0, 0.90, 0.72, randf_range(0.50, 0.92))
+			c = Color(1.0, 0.90, 0.72, randf_range(alpha_min, alpha_max))
 		else:
-			c = Color(0.86, 0.65, 1.0, randf_range(0.50, 0.92))
+			c = Color(0.86, 0.65, 1.0, randf_range(alpha_min, alpha_max))
 		_star_multimesh.set_instance_color(i, c)
 		_star_multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * s), pos))
 
@@ -353,6 +371,13 @@ func _random_star_position(z_val: float) -> Vector3:
 	if absf(x) < 3.2 and absf(y) < 3.2:
 		x += signf(x if x != 0.0 else 1.0) * 4.0
 	return Vector3(x, y, z_val)
+
+
+func _random_mid_dust_position(z_val: float) -> Vector3:
+	# Тонкий слой космической микро-пыли вокруг коридора полёта (r = 3.6..13.5 м) даёт бархатное ощущение скорости вперёд
+	var ang: float = randf_range(0.0, TAU)
+	var rad: float = randf_range(3.6, 13.5)
+	return Vector3(cos(ang) * rad, sin(ang) * rad * 0.82, z_val)
 
 
 func _setup_hyper_tunnel() -> void:
@@ -649,6 +674,9 @@ func set_sector_palette(sector_idx: int) -> void:
 		_sky_mat.set_shader_parameter("core_color", pal["core"])
 	if _rim_light != null:
 		_rim_light.light_color = pal["core"]
+	if _world_env != null and _world_env.environment != null:
+		var fog_col: Color = Color(pal["neb_a"]).lerp(Color(pal["neb_b"]), 0.45).darkened(0.62)
+		_world_env.environment.fog_light_color = fog_col
 	# Подбираем две контрастные, непохожие друг на друга планеты под каждый сектор (с последующей ротацией на каждом пролёте!)
 	var g_idx: int = posmod(_sector_index * 2, PLANET_PRESETS.size())
 	var m_idx: int = posmod(_sector_index * 2 + 1, PLANET_PRESETS.size())
@@ -762,6 +790,8 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 	if _sky_mat != null:
 		_sky_mat.set_shader_parameter("warp_factor", _hyper_blend)
 		_sky_mat.set_shader_parameter("tunnel_factor", _singularity_blend)
+	if _world_env != null and _world_env.environment != null:
+		_world_env.environment.fog_enabled = not is_tunnel
 
 	if _hyper_tunnel_mesh_inst != null and _hyper_tunnel_mat != null and not _warmup_active:
 		_hyper_tunnel_mesh_inst.visible = _tunnel_blend > 0.01

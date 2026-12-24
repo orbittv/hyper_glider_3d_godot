@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_add, depth_draw_never;
+render_mode unshaded, cull_disabled, blend_add, depth_draw_never, fog_disabled;
 
 // Атмосферная система колец Газового Гиганта на 2 треугольниках (QuadMesh вместо 512 треугольников TorusMesh):
 // мягкие концентрические пояса, щель Кассини и полутень от самой планеты на дальней дуге.

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_disabled, blend_add, depth_draw_never, skip_vertex_transform;
+render_mode unshaded, cull_disabled, blend_add, depth_draw_never, skip_vertex_transform, fog_disabled;
 
 uniform float scroll_z = 0.0;
 uniform float streak_len = 1.2;

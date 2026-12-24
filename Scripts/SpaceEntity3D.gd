@@ -62,6 +62,7 @@ var barrier_angle: float = 0.0
 var barrier_rot_vel: float = 0.0
 
 const BOSS_WARP_DURATION: float = 0.68
+const SPAWN_FADE_DURATION: float = 0.24
 
 var _visual_root: Node3D
 var _rock_mesh_inst: MeshInstance3D
@@ -73,6 +74,7 @@ var _boss_sight_insts: Array[MeshInstance3D] = []
 var _boss_dash_target: Vector2 = Vector2.ZERO
 var _boss_dash_timer: float = 0.0
 var _boss_warp_timer: float = 0.0
+var _spawn_fade_timer: float = 0.0
 var _hit_flash_timer: float = 0.0
 var _hit_flash_cd: float = 0.0
 var _base_rock_mat: Material
@@ -350,6 +352,7 @@ static func _ensure_shared_assets() -> void:
 
 	_mat_black_hole_void = StandardMaterial3D.new()
 	_mat_black_hole_void.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_mat_black_hole_void.disable_fog = true
 	_mat_black_hole_void.albedo_color = Color(0.0, 0.0, 0.0, 1.0)
 
 	_mat_black_hole_singularity = ShaderMaterial.new()
@@ -833,6 +836,10 @@ func setup_entity(
 
 	_visual_root = Node3D.new()
 	add_child(_visual_root)
+	_spawn_fade_timer = 0.0
+	if p_kind != Kind.ENEMY_BOSS_3D and start_pos.z <= -115.0:
+		_spawn_fade_timer = SPAWN_FADE_DURATION
+		_visual_root.scale = Vector3.ONE * 0.16
 
 	# Плавная воздушная кривая прочности: на ранних волнах обычные камни разлетаются с 1 залпа спаренной плазмы,
 	# до 18-й волны мягкий рост +9%/волна, далее +4.5%/волна под прокачку и Оверклок
@@ -1265,6 +1272,12 @@ func apply_damage(amount: float) -> bool:
 
 func update_entity(delta: float, speed_mult: float, glider_pos: Vector3, magnet_radius: float) -> bool:
 	age += delta
+	if _spawn_fade_timer > 0.0:
+		_spawn_fade_timer = maxf(0.0, _spawn_fade_timer - delta)
+		if _visual_root != null and kind != Kind.ENEMY_BOSS_3D:
+			var ft: float = 1.0 - (_spawn_fade_timer / SPAWN_FADE_DURATION)
+			var ease_s: float = lerpf(0.16, 1.0, 1.0 - pow(1.0 - ft, 3.0))
+			_visual_root.scale = Vector3.ONE * ease_s
 	if _hit_flash_cd > 0.0:
 		_hit_flash_cd = maxf(0.0, _hit_flash_cd - delta)
 

@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, cull_front, blend_add, depth_draw_never;
+render_mode unshaded, cull_front, blend_add, depth_draw_never, fog_disabled;
 
 uniform float tunnel_intensity : hint_range(0.0, 1.0) = 0.0;
 uniform float scroll_speed : hint_range(0.5, 10.0) = 2.2;

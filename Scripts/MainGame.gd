@@ -76,6 +76,8 @@ var _bar_roll_cd: ProgressBar
 var _hud_c_roll_pct: int = -1
 
 var _base_forward_speed: float = 40.0
+var _smoothed_forward_speed: float = 40.0
+var _smoothed_speed_mult: float = 1.0
 var _fire_hold_timer: float = 0.0
 var _hyper_charge: float = 0.0 # 0.0 .. 100.0
 var _hyper_timer: float = 0.0
@@ -98,6 +100,7 @@ var _cd_drones: float = 0.0
 # 3D-камера и тряска
 var _cam_shake: float = 0.0
 var _cam_current_fov: float = 66.0
+var _cam_thrust_z: float = 9.6
 var _screen_flash_alpha: float = 0.0
 var _screen_flash_color: Color = Color(0.25, 0.95, 1.0)
 var _edge_flash_alpha: float = 0.0
@@ -726,14 +729,19 @@ func _update_gameplay_3d(delta: float) -> void:
 			else:
 				_show_banner("ВОЛНА %d — СКОРОСТЬ ПОТОКА РАСТЁТ!" % _wave, Color(0.32, 0.96, 1.0), 2.3)
 
-	# Скорость полёта сквозь 3D-космос (плавный комфортный разгон от воздушного старта до драйвового эндгейма)
+	# Скорость полёта сквозь 3D-космос с плавной инерцией тяги (без резких однокадровых скачков при Гиперскорости, выходе из Туннеля и смене волны!)
 	var speed_wave: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
 	var base_w_add: float = minf(float(speed_wave - 1) * 1.45, 24.65)
 	var late_w_add: float = minf(maxf(0.0, float(speed_wave - 18)) * 0.38, 13.5)
 	var wave_speed_add: float = base_w_add + late_w_add
 	var mode_mult: float = 1.18 if _game_mode == GameConfig.GameMode.ASSAULT else (1.14 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
 	var speed_mult: float = 1.80 if is_tunnel else (1.50 if is_hyper else 1.0)
-	var current_forward_speed: float = (_base_forward_speed + wave_speed_add) * mode_mult * speed_mult
+	var target_total_mult: float = mode_mult * speed_mult
+	var target_forward_speed: float = (_base_forward_speed + wave_speed_add) * target_total_mult
+	var thrust_alpha: float = 1.0 - exp(-5.4 * delta)
+	_smoothed_speed_mult = lerpf(_smoothed_speed_mult, target_total_mult, thrust_alpha)
+	_smoothed_forward_speed = lerpf(_smoothed_forward_speed, target_forward_speed, thrust_alpha)
+	var current_forward_speed: float = _smoothed_forward_speed
 
 	# Клавиатурный ввод (WASD / стрелки)
 	var key_vec := Vector2(
@@ -805,7 +813,7 @@ func _update_gameplay_3d(delta: float) -> void:
 
 	# Обновление снарядов, объектов космоса и 3D-эффектов
 	_update_projectiles_3d(delta)
-	_update_entities_3d(delta, speed_mult * mode_mult, is_hyper or is_tunnel)
+	_update_entities_3d(delta, _smoothed_speed_mult, is_hyper or is_tunnel)
 	_frame_entities.clear()
 	_fx3d.update_effects(delta)
 	_update_hud_ui()
@@ -853,11 +861,13 @@ func _update_camera_3d(delta: float, is_hyper: bool, is_tunnel: bool) -> void:
 		return
 
 	# Плавное FPS-независимое следование камеры сзади и сверху за 3D-глайдером в бою
-	# (коэффициент 0.74 по X удерживает оба крыла, 3D-обвес и дронов внутри портретного экрана 9:16 даже у самого края!)
+	# + мягкое инерционное дыхание продольной дистанции камеры на разгоне и в Гиперскорости!
+	var target_cam_z: float = 9.6 + (0.68 if is_tunnel else (0.46 if is_hyper else 0.0)) + clampf(_boost_fov_kick * 0.038, 0.0, 0.35)
+	_cam_thrust_z = lerpf(_cam_thrust_z, target_cam_z, 1.0 - exp(-5.2 * delta))
 	var desired_cam_pos := Vector3(
 		g_pos.x * 0.74,
 		g_pos.y * 0.54 + 3.45,
-		9.6
+		_cam_thrust_z
 	)
 
 	if _cam_shake > 0.0:
@@ -2128,6 +2138,12 @@ func _start_new_run() -> void:
 	_tunnel_timer = 0.0
 	_sector_index = (_wave - 1) % 4
 	_env3d.set_sector_palette(_sector_index)
+	var init_speed_w: int = (_wave * 2) if _game_mode == GameConfig.GameMode.BOSS_RUSH else _wave
+	var init_w_add: float = minf(float(init_speed_w - 1) * 1.45, 24.65) + minf(maxf(0.0, float(init_speed_w - 18)) * 0.38, 13.5)
+	var init_mode_m: float = 1.18 if _game_mode == GameConfig.GameMode.ASSAULT else (1.14 if _game_mode == GameConfig.GameMode.HYPER_SLALOM else 1.0)
+	_smoothed_speed_mult = init_mode_m
+	_smoothed_forward_speed = (_base_forward_speed + init_w_add) * init_mode_m
+	_cam_thrust_z = 9.95
 
 	# Начальный бонус арсенала на борту: Плазма+ и 3 ракеты (Овердрайв зарабатывается подбором 2-го оружия в полёте!)
 	var ammo_mult: float = _config.get_ammo_multiplier()
