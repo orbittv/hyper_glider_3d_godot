@@ -67,15 +67,15 @@ Initial release of Hyper Glider 3D! Featuring 4 game modes, 4 unlockable 3D hull
 
 ## Сборка подписанных релизных пакетов (APK и AAB)
 
-Релизный ключ подписи хранится локально вне Git-репозитория (`%APPDATA%/Godot/keystores/hyper_glider_3d_release.keystore`, реквизиты в `%APPDATA%/Godot/keystores/hyper_glider_3d_release_info.txt`) и подключён в `.godot/export_credentials.cfg`.
+Релизный ключ подписи `E:/Distr/Godot/keystore/release_youxy` (`alias: youxy`) подключён в локальном `.godot/export_credentials.cfg` (вне Git).
 
-1. **Подписанный Release `.apk` (для RuStore / прямой установки):**
+1. **Подписанный Release `.apk` (для сайта `youxy.ru/dl/HyperGlider3D.apk` и RuStore):**
    ```powershell
-   & "E:\Distr\Godot\Godot_v4.8-stable_win64_console.exe" --headless --export-release "Android" "./Hyper Glider 3D.apk"
+   & "E:\Distr\Godot\Godot_v4.8-stable_win64_console.exe" --headless --export-release "Android" "./StoreAssets/HyperGlider3D.apk"
    ```
 2. **Подписанный Release `.aab` (для Google Play Console):**
    - Один раз в редакторе Godot 4.8 выполнить: **Проект → Установить шаблон сборки Android...** (`Project → Install Android Build Template...`), чтобы распаковалась папка `android/build`.
    - Собрать `.aab`:
      ```powershell
-     & "E:\Distr\Godot\Godot_v4.8-stable_win64_console.exe" --headless --export-release "Android AAB" "./Hyper Glider 3D.aab"
+     & "E:\Distr\Godot\Godot_v4.8-stable_win64_console.exe" --headless --export-release "Android AAB" "./StoreAssets/HyperGlider3D.aab"
      ```
