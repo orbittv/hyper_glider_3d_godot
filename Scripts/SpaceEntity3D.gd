@@ -919,8 +919,11 @@ func setup_entity(
 			var boss_idx: int = override_boss_index if override_boss_index >= 0 else maxi(0, (wave_num / 3) - 1)
 			boss_tier = 1 + (boss_idx / 4)
 			var arch_idx: int = posmod(boss_idx, 4)
-			# Босс чувствуется настоящим флагманом: успевает выйти из варпа и обрушить шквал залпов, требующих манёвра!
-			var base_boss_hp: float = 680.0 + float(mini(wave_num, 24)) * 135.0 + float(maxi(0, wave_num - 24)) * 90.0
+			# Босс чувствуется настоящим флагманом: защищён варп-щитом на выходе из гиперпространства,
+			# успевает раскрыть все фазы атаки и перейти в Фазу Ярости соразмерно росту DPS игрока!
+			var w_clamped: float = float(mini(wave_num, 24))
+			var w_extra: float = float(maxi(0, wave_num - 24))
+			var base_boss_hp: float = 2350.0 + w_clamped * 640.0 + w_clamped * w_clamped * 24.0 + w_extra * 1220.0
 			var tier_fire_mult: float = pow(0.91, float(mini(boss_tier - 1, 5)))
 			var tier_suffix: String = ""
 			if boss_tier == 2:

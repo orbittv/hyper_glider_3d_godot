@@ -1072,7 +1072,7 @@ func _update_weapons_3d(delta: float, is_overdrive: bool, is_tunnel: bool) -> vo
 						d_dir * 118.0,
 						0.0
 					)
-					dp.damage = (12.0 + float(_config.upg_wing_drones) * 2.0 + dmg_bonus * 0.25) * oc_dmg_mult
+					dp.damage = (12.0 + float(_config.upg_wing_drones) * 2.0 + dmg_bonus * 0.25) * oc_dmg_mult * _config.get_hull_base_damage_mult()
 
 
 func _spawn_projectile(
@@ -1094,7 +1094,9 @@ func _spawn_projectile(
 	proj.setup_projectile(p_kind, start_pos, init_vel, dmg_bonus, homing_target)
 	if not proj.is_enemy and _config != null:
 		var dmg_m: float = _config.get_overclock_damage_multiplier()
-		if p_kind == WeaponProjectile3D.Kind.HOMING_MISSILE:
+		if p_kind == WeaponProjectile3D.Kind.PLASMA_BASE:
+			dmg_m *= _config.get_hull_base_damage_mult()
+		else:
 			dmg_m *= _config.get_hull_special_damage_mult()
 		proj.damage *= dmg_m
 		if proj.splash_radius > 0.0:
@@ -1242,7 +1244,7 @@ func _update_projectiles_3d(delta: float) -> void:
 				# Рикошет вражеской плазмы 360°-Бочкой обратно во врагов (с золотой перекраской и Оверклоком!)
 				var reflect_target: SpaceEntity3D = _find_best_meteor_target(95.0, 12.0)
 				var reflect_vel: Vector3 = (reflect_target.get_aim_target_position(p_pos) - p_pos).normalized() * 128.0 if reflect_target != null else Vector3(0.0, 0.0, -128.0)
-				var reflect_dmg: float = (65.0 + _config.get_plasma_damage_bonus()) * _config.get_overclock_damage_multiplier()
+				var reflect_dmg: float = (65.0 + _config.get_plasma_damage_bonus()) * _config.get_overclock_damage_multiplier() * _config.get_hull_special_damage_mult()
 				proj.convert_to_reflected_player_bolt(reflect_vel, reflect_dmg)
 				_stat_deflects += 1
 				var def_pts: int = _scale_score(85 * _combo)
@@ -1300,7 +1302,7 @@ func _update_projectiles_3d(delta: float) -> void:
 			_fx3d.spawn_hit_spark(hit_ref_pos.lerp(p_pos, 0.45), spark_col)
 			_apply_damage_to_entity(hit_ent, hit_dmg)
 			if hit_splash > 0.1:
-				_apply_aoe_explosion(hit_ref_pos, hit_splash, hit_dmg * 0.72, spark_col)
+				_apply_aoe_explosion(hit_ref_pos, hit_splash, hit_dmg * 0.72, spark_col, hit_ent)
 
 	_frame_projectiles.clear()
 
@@ -1322,12 +1324,12 @@ func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
 	return killed
 
 
-func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: Color) -> void:
+func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: Color, exclude_ent: SpaceEntity3D = null) -> void:
 	_fx3d.spawn_plasma_blast(center, radius * 0.35, col)
 	var r_sq: float = radius * radius
 	for e_child: Node in _get_active_entities():
 		var ent := e_child as SpaceEntity3D
-		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
+		if ent == null or ent == exclude_ent or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
 		if center.distance_squared_to(ent.get_aim_target_position(center)) <= r_sq:
 			_apply_damage_to_entity(ent, aoe_dmg)
@@ -1451,11 +1453,11 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 		_spawn_crystal_burst(pos, 1)
 
 	# Из сбитых врагов, барьеров, кристаллов, плазменных бомб и крупных валунов выпадают сферы спецоружия и энергии (держат боевой темп!)
-	if is_crystal or is_interceptor or is_barrier or (is_bomb and randf() < 0.55) or (rad >= 1.50 and randf() < 0.24):
+	if is_crystal or is_interceptor or is_barrier or (is_bomb and randf() < 0.46) or (rad >= 1.55 and randf() < 0.16):
 		var drop := SpaceEntity3D.new()
 		_entities_root.add_child(drop)
 		var drop_kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.ORB_ENERGY
-		var weapon_chance: float = 0.80 if (is_interceptor or is_barrier) else (0.75 if is_crystal else (0.78 if is_bomb else 0.45))
+		var weapon_chance: float = 0.46 if (is_interceptor or is_barrier) else (0.42 if is_crystal else (0.44 if is_bomb else 0.25))
 		if randf() < weapon_chance:
 			drop_kind = SpaceEntity3D.pick_random_weapon_orb_kind()
 		drop.setup_entity(drop_kind, pos, _base_forward_speed * 0.75, 1.15, _wave)
@@ -1765,20 +1767,20 @@ func _collect_orb(ent: SpaceEntity3D) -> void:
 			else:
 				_spawn_floating_3d_text(pos, "+%d КР" % cr_val, cr_col)
 		SpaceEntity3D.Kind.ORB_WEAPON_PLASMA:
-			_timer_heavy_plasma = minf(38.0 * ammo_mult, _timer_heavy_plasma + 16.0 * ammo_mult)
+			_timer_heavy_plasma = minf(24.0 * ammo_mult, _timer_heavy_plasma + 8.5 * ammo_mult)
 			_audio.play_weapon_pickup()
 			_spawn_floating_3d_text(pos, "ТЯЖЁЛАЯ ПЛАЗМА!", Color(0.28, 1.0, 0.52))
 		SpaceEntity3D.Kind.ORB_WEAPON_VULCAN:
-			_timer_vulcan = minf(42.0 * ammo_mult, _timer_vulcan + 18.0 * ammo_mult)
+			_timer_vulcan = minf(25.0 * ammo_mult, _timer_vulcan + 9.0 * ammo_mult)
 			_audio.play_weapon_pickup()
 			_spawn_floating_3d_text(pos, "ПУЛЕМЁТ «ВУЛКАН»!", Color(1.0, 0.85, 0.24))
 		SpaceEntity3D.Kind.ORB_WEAPON_LASER:
-			_timer_laser = minf(28.0 * ammo_mult, _timer_laser + 12.0 * ammo_mult)
+			_timer_laser = minf(20.0 * ammo_mult, _timer_laser + 7.5 * ammo_mult)
 			_audio.play_weapon_pickup()
 			_spawn_floating_3d_text(pos, "КВАНТОВЫЙ 3D-ЛАЗЕР!", Color(0.28, 0.96, 1.0))
 		SpaceEntity3D.Kind.ORB_WEAPON_MISSILE:
-			var max_m: int = int(round(16.0 * ammo_mult))
-			var add_m: int = int(round(5.0 * ammo_mult))
+			var max_m: int = int(round(12.0 * ammo_mult))
+			var add_m: int = maxi(1, int(round(3.0 * ammo_mult)))
 			_ammo_missiles = mini(max_m, _ammo_missiles + add_m)
 			_audio.play_weapon_pickup()
 			_spawn_floating_3d_text(pos, "+%d 3D-РАКЕТЫ!" % add_m, Color(1.0, 0.42, 0.32))

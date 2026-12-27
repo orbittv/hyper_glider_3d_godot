@@ -103,7 +103,7 @@ func update_spawning(
 	# 3. Энергетические сферы и капсулы вооружения (щедро держат боевой ритм и арсенал в тонусе!)
 	_orb_timer -= delta
 	if _orb_timer <= 0.0:
-		_orb_timer = randf_range(1.25, 1.95)
+		_orb_timer = randf_range(1.35, 2.05)
 		_spawn_random_pickup(entities_root, forward_speed)
 
 	# 4. Портал 3D Чёрной дыры (редкое зрелищное событие, не спавнится во время боя с Боссом!)
@@ -397,13 +397,13 @@ func _spawn_random_pickup(entities_root: Node3D, forward_speed: float) -> void:
 	)
 	var roll: float = randf()
 	var kind: SpaceEntity3D.Kind = SpaceEntity3D.Kind.ORB_ENERGY
-	if _pickups_since_weapon >= 2 or roll >= 0.52:
+	if _pickups_since_weapon >= 3 or roll >= 0.58:
 		kind = _pick_weapon_or_hyper_kind()
 		_pickups_since_weapon = 0
-	elif roll < 0.28:
+	elif roll < 0.32:
 		kind = SpaceEntity3D.Kind.ORB_ENERGY
 		_pickups_since_weapon += 1
-	elif roll < 0.42:
+	elif roll < 0.46:
 		kind = SpaceEntity3D.Kind.ORB_HYPER_CORE
 		_pickups_since_weapon += 1
 	else:

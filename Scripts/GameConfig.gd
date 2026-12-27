@@ -43,7 +43,7 @@ const HULL_DEFS: Array[Dictionary] = [
 		"id": 3,
 		"name": "ФАНТОМ ОМЕГА",
 		"cost": 1100,
-		"desc": "+22% урон Лазера/Ракет и +25% заряд Гипер-Ядра"
+		"desc": "+28% урон спецоружия, +10% плазма и +25% заряд Ядра"
 	}
 ]
 
@@ -358,8 +358,12 @@ func get_hull_blast_radius_mult() -> float:
 	return 1.20 if selected_hull == 2 else 1.0
 
 
+func get_hull_base_damage_mult() -> float:
+	return 1.10 if selected_hull == 3 else 1.0
+
+
 func get_hull_special_damage_mult() -> float:
-	return 1.22 if selected_hull == 3 else 1.0
+	return 1.28 if selected_hull == 3 else 1.0
 
 
 func get_hull_hyper_charge_mult() -> float:
