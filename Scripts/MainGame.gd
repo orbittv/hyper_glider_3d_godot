@@ -35,6 +35,7 @@ var _frame_entities: Array[Node] = []
 var _projectiles_root: Node3D
 var _active_projectiles: Array[WeaponProjectile3D] = []
 var _free_projectiles: Array[WeaponProjectile3D] = []
+var _frame_projectiles: Array[WeaponProjectile3D] = []
 
 # Параметры текущего вылета
 var _game_mode: GameConfig.GameMode = GameConfig.GameMode.ARCADE
@@ -422,6 +423,7 @@ func _exit_tree() -> void:
 	_shader_warmup_node = null
 	_active_boss = null
 	_frame_entities.clear()
+	_frame_projectiles.clear()
 	_active_touches.clear()
 	_modal_cards.clear()
 	_floating_labels.clear()
@@ -1102,12 +1104,25 @@ func _spawn_projectile(
 
 
 func _release_projectile_at(active_idx: int) -> void:
+	if active_idx < 0 or active_idx >= _active_projectiles.size():
+		return
 	var proj: WeaponProjectile3D = _active_projectiles[active_idx]
 	var last_idx: int = _active_projectiles.size() - 1
 	if active_idx != last_idx:
 		_active_projectiles[active_idx] = _active_projectiles[last_idx]
 	_active_projectiles.resize(last_idx)
-	if is_instance_valid(proj):
+	if is_instance_valid(proj) and proj.is_active:
+		proj.deactivate_projectile()
+		_free_projectiles.append(proj)
+
+
+func _release_projectile(proj: WeaponProjectile3D) -> void:
+	if proj == null:
+		return
+	var idx: int = _active_projectiles.find(proj)
+	if idx >= 0:
+		_release_projectile_at(idx)
+	elif is_instance_valid(proj) and proj.is_active:
 		proj.deactivate_projectile()
 		_free_projectiles.append(proj)
 
@@ -1202,17 +1217,18 @@ func _update_projectiles_3d(delta: float) -> void:
 	var is_warp_invuln: bool = (_hyper_timer > 0.0 or _tunnel_timer > 0.0)
 	var entities_list: Array[Node] = _get_active_entities()
 
-	var i: int = _active_projectiles.size() - 1
-	while i >= 0:
-		var proj: WeaponProjectile3D = _active_projectiles[i]
+	# Итерируем по снимку активных снарядов кадра, чтобы реэнтерабельная очистка _clear_enemy_projectiles()
+	# при смерти Босса или защитной волне Грави-Щита никогда не сдвигала индексы и не вызывала Out of bounds!
+	_frame_projectiles.clear()
+	_frame_projectiles.assign(_active_projectiles)
+
+	for proj: WeaponProjectile3D in _frame_projectiles:
 		if not is_instance_valid(proj) or not proj.is_active:
-			_release_projectile_at(i)
-			i -= 1
+			_release_projectile(proj)
 			continue
 		var prev_pos: Vector3 = proj.position
 		if not proj.update_projectile(delta):
-			_release_projectile_at(i)
-			i -= 1
+			_release_projectile(proj)
 			continue
 
 		var p_pos: Vector3 = proj.position
@@ -1235,19 +1251,19 @@ func _update_projectiles_3d(delta: float) -> void:
 				_audio.play_graze(_combo)
 				_fx3d.spawn_hit_spark(p_pos, Color(1.0, 0.88, 0.28))
 				_spawn_floating_3d_text(p_pos, "РИКОШЕТ БОЧКОЙ +%d!" % def_pts, Color(1.0, 0.88, 0.30))
-				i -= 1
 				continue
 			if d_to_glider <= proj.hit_radius + 1.25:
-				_release_projectile_at(i)
+				_release_projectile(proj)
 				if not is_warp_invuln and not _glider.is_barrel_rolling():
 					_damage_glider_shield(p_pos)
 				else:
 					_fx3d.spawn_hit_spark(p_pos, Color(0.32, 1.0, 0.78))
-			i -= 1
 			continue
 
 		# Непрерывная (swept) проверка попадания 3D-снаряда по отрезку prev_pos..p_pos (исключает пролёт насквозь при 30 FPS!)
 		var hit_any: bool = false
+		var hit_ent: SpaceEntity3D = null
+		var hit_ref_pos := Vector3.ZERO
 		for e_child: Node in entities_list:
 			var ent := e_child as SpaceEntity3D
 			if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
@@ -1257,31 +1273,36 @@ func _update_projectiles_3d(delta: float) -> void:
 			if ez < seg_min_z - combined_r - 1.2 or ez > seg_max_z + combined_r + 1.2:
 				continue
 			var did_hit_ent: bool = false
-			var hit_ref_pos: Vector3 = ent.position
+			var candidate_ref_pos: Vector3 = ent.position
 			if ent.is_laser_barrier():
 				var pylon_r: float = proj.hit_radius + 1.45
 				var pylons_p: Array[Vector3] = ent.get_barrier_pylon_positions_world()
 				for py_pt: Vector3 in pylons_p:
 					if _point_to_segment_dist_sq(py_pt, prev_pos, p_pos) <= pylon_r * pylon_r:
 						did_hit_ent = true
-						hit_ref_pos = py_pt
+						candidate_ref_pos = py_pt
 						break
 			elif _point_to_segment_dist_sq(ent.position, prev_pos, p_pos) <= combined_r * combined_r:
 				did_hit_ent = true
 			if did_hit_ent:
 				hit_any = true
-				var spark_col := Color(0.28, 1.0, 0.62) if proj.kind == WeaponProjectile3D.Kind.PLASMA_HEAVY else Color(0.22, 0.94, 1.0)
-				_fx3d.spawn_hit_spark(hit_ref_pos.lerp(p_pos, 0.45), spark_col)
-				_apply_damage_to_entity(ent, proj.damage)
-
-				# Если у снаряда есть взрывная волна (Тяжёлая плазма или 3D-Ракета)
-				if proj.splash_radius > 0.1:
-					_apply_aoe_explosion(hit_ref_pos, proj.splash_radius, proj.damage * 0.72, spark_col)
+				hit_ent = ent
+				hit_ref_pos = candidate_ref_pos
 				break
 
 		if hit_any:
-			_release_projectile_at(i)
-		i -= 1
+			var hit_dmg: float = proj.damage
+			var hit_splash: float = proj.splash_radius
+			var hit_kind: WeaponProjectile3D.Kind = proj.kind
+			# Сначала освобождаем попавший снаряд игрока, и только затем наносим урон и AoE
+			_release_projectile(proj)
+			var spark_col := Color(0.28, 1.0, 0.62) if hit_kind == WeaponProjectile3D.Kind.PLASMA_HEAVY else Color(0.22, 0.94, 1.0)
+			_fx3d.spawn_hit_spark(hit_ref_pos.lerp(p_pos, 0.45), spark_col)
+			_apply_damage_to_entity(hit_ent, hit_dmg)
+			if hit_splash > 0.1:
+				_apply_aoe_explosion(hit_ref_pos, hit_splash, hit_dmg * 0.72, spark_col)
+
+	_frame_projectiles.clear()
 
 
 func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
@@ -2060,6 +2081,7 @@ func _clear_world_entities() -> void:
 		_lbl_banner.visible = false
 	_prev_wingtips.clear()
 	_frame_entities.clear()
+	_frame_projectiles.clear()
 	for c: Node in _entities_root.get_children():
 		c.queue_free()
 	var p_i: int = _active_projectiles.size() - 1
