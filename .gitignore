@@ -2,10 +2,14 @@
 .godot/
 .nomedia
 
-# Android builds
+# Android builds & signing secrets (never commit keys/credentials!)
 *.apk
 *.aab
 *.idsig
+*.keystore
+*.jks
+export_credentials.cfg
+android/
 
 # OS / Editor
 .DS_Store
