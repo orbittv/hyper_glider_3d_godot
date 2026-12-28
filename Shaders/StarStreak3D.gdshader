@@ -9,12 +9,18 @@ varying float v_world_z;
 void vertex() {
 	vec3 inst_pos = MODEL_MATRIX[3].xyz;
 	float s = length(MODEL_MATRIX[0].xyz);
-	// Бесконечная циклическая прокрутка 340 звёзд в диапазоне [-185.0 .. +16.0] целиком на GPU (0 вызовов с CPU!)
+	// Бесконечная циклическая прокрутка 420 звёзд в диапазоне [-185.0 .. +16.0] целиком на GPU (0 вызовов с CPU!)
 	float wrapped_z = -185.0 + mod(inst_pos.z + scroll_z + 185.0, 201.0);
-	vec3 local_stretched = vec3(VERTEX.x * s, VERTEX.y * s, VERTEX.z * s * streak_len);
-	vec3 world_pos = vec3(inst_pos.x, inst_pos.y, wrapped_z) + local_stretched;
-	v_world_z = world_pos.z;
-	VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
+	// Звёзды, уже ушедшие за плоскость угасания перед камерой (z > 6.8), схлопываются в 0 пикселей без нагрузки на фрагментный шейдер!
+	if (wrapped_z - s * streak_len * 0.6 > 6.8) {
+		v_world_z = 16.0;
+		VERTEX = vec3(0.0);
+	} else {
+		vec3 local_stretched = vec3(VERTEX.x * s, VERTEX.y * s, VERTEX.z * s * streak_len);
+		vec3 world_pos = vec3(inst_pos.x, inst_pos.y, wrapped_z) + local_stretched;
+		v_world_z = world_pos.z;
+		VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
+	}
 }
 
 void fragment() {

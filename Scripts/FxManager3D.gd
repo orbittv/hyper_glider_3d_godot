@@ -206,7 +206,25 @@ func _release_effect_at(idx: int) -> void:
 
 func _trim_excess_effects() -> void:
 	while _effects.size() >= MAX_ACTIVE_EFFECTS:
-		_release_effect_at(0)
+		# Вытесняем наиболее возрастной второстепенный эффект (шлейф крыла / искру / старый осколок),
+		# а НЕ индекс 0 вслепую (после swap-remove в индексе 0 оказывается только что созданный эффект!)
+		var victim_idx: int = 0
+		var best_priority: float = -1.0
+		var limit_scan: int = mini(_effects.size(), 28)
+		for i: int in range(limit_scan):
+			var fx: Dictionary = _effects[i]
+			var t_id: int = int(fx.get("type", 0))
+			var dur: float = maxf(0.05, float(fx.get("duration", 0.3)))
+			var ratio: float = float(fx.get("age", 0.0)) / dur
+			var weight: float = ratio + (0.65 if (t_id == FxType.WING_TRAIL or t_id == FxType.SPARK_STREAK) else 0.0)
+			if weight > best_priority:
+				best_priority = weight
+				victim_idx = i
+		_release_effect_at(victim_idx)
+
+
+func get_active_count() -> int:
+	return _effects.size()
 
 
 func clear_all() -> void:
@@ -312,6 +330,8 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 	_ensure_meshes()
 	# _sphere_mesh имеет radius=0.45, поэтому масштаб 2.2 * base_radius даёт реальный радиус взрыва ~1.0 * base_radius!
 	var r_eff: float = maxf(base_radius, 0.95)
+	var heavy_fx_load: bool = _effects.size() >= 68
+	var extreme_fx_load: bool = _effects.size() >= 118
 
 	# 1. Яркая объёмная вспышка раскола породы / плазмы
 	var flash_inst: MeshInstance3D = _acquire_fx_node(_sphere_mesh, null, 1.0, Color(glow_col.r, glow_col.g, glow_col.b, 0.92))
@@ -347,8 +367,8 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 		"alpha": 0.76
 	})
 
-	# 3. Облака космической пыли и дыма от раскола астероида
-	var smoke_cnt: int = 3 if is_bomb else 2
+	# 3. Облака космической пыли и дыма (адаптивно уменьшаем на высокой скорости при массовых взрывах, исключая overdraw!)
+	var smoke_cnt: int = (1 if is_bomb else 0) if extreme_fx_load else ((2 if is_bomb else 1) if heavy_fx_load else (3 if is_bomb else 2))
 	for _s: int in range(smoke_cnt):
 		var s_off := Vector3(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6), randf_range(-0.3, 0.4)) * r_eff
 		var s_vel := s_off.normalized() * randf_range(3.5, 8.0) + Vector3(0.0, 0.0, 10.0)
@@ -364,7 +384,7 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 
 	# 4. Крупные сочные 3D-куски расколовшегося астероида (держат полный размер первую половину полёта!)
 	var shared_shard_mat: StandardMaterial3D = _pick_shard_material(glow_col)
-	var shard_count: int = 10 if is_bomb else 7
+	var shard_count: int = (4 if is_bomb else 3) if extreme_fx_load else ((6 if is_bomb else 4) if heavy_fx_load else (10 if is_bomb else 7))
 	for i: int in range(shard_count):
 		var shard: MeshInstance3D = _acquire_fx_node(SpaceEntity3D.get_shared_rock_mesh(i), shared_shard_mat)
 		var dir := Vector3(
@@ -388,7 +408,8 @@ func spawn_meteor_explosion(world_pos: Vector3, base_radius: float, glow_col: Co
 		})
 
 	# 5. Огненные искры разлёта
-	_spawn_spark_burst(world_pos, 7 if is_bomb else 4, glow_col.lerp(Color(1.0, 0.82, 0.32), 0.55), 18.0, 38.0, clampf(r_eff * 0.65, 0.65, 1.35))
+	var spark_cnt: int = (3 if is_bomb else 2) if heavy_fx_load else (7 if is_bomb else 4)
+	_spawn_spark_burst(world_pos, spark_cnt, glow_col.lerp(Color(1.0, 0.82, 0.32), 0.55), 18.0, 38.0, clampf(r_eff * 0.65, 0.65, 1.35))
 
 
 ## Зрелищный многослойный взрыв вражеского корабля или 3D-Босса (детонация реактора, дым, горящие обломки брони и искры!)
@@ -445,7 +466,8 @@ func spawn_ship_explosion(world_pos: Vector3, base_radius: float, theme_col: Col
 	})
 
 	# 4. Клубы тёмного дыма с тлеющим оранжевым ядром (расширяются и остывают в космосе!)
-	var smoke_cnt: int = 5 if is_boss else 3
+	var heavy_ship_fx: bool = (not is_boss) and _effects.size() >= 76
+	var smoke_cnt: int = 5 if is_boss else (2 if heavy_ship_fx else 3)
 	for _s: int in range(smoke_cnt):
 		var s_dir := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-0.4, 0.7)).normalized()
 		var s_pos: Vector3 = world_pos + s_dir * (r_eff * randf_range(0.25, 0.65))
@@ -460,7 +482,7 @@ func spawn_ship_explosion(world_pos: Vector3, base_radius: float, theme_col: Col
 		)
 
 	# 5. Разлетающиеся гранёные обгоревшие бронеплиты обшивки корабля (строго металлическая обшивка, 0 камней!)
-	var plate_cnt: int = 9 if is_boss else 6
+	var plate_cnt: int = 9 if is_boss else (4 if heavy_ship_fx else 6)
 	for _i: int in range(plate_cnt):
 		var deb: MeshInstance3D = _acquire_fx_node(_wreck_plate_mesh, _wreck_material)
 		var d_dir := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-0.4, 0.95)).normalized()
@@ -478,7 +500,7 @@ func spawn_ship_explosion(world_pos: Vector3, base_radius: float, theme_col: Col
 		})
 
 	# 6. Веер раскалённых скоростных искр двигателя/боекомплекта
-	_spawn_spark_burst(world_pos, 10 if is_boss else 7, Color(1.0, 0.76, 0.24), 22.0, 46.0, clampf(r_eff * 0.72, 0.85, 1.65))
+	_spawn_spark_burst(world_pos, 10 if is_boss else (4 if heavy_ship_fx else 7), Color(1.0, 0.76, 0.24), 22.0, 46.0, clampf(r_eff * 0.72, 0.85, 1.65))
 
 
 func spawn_hit_spark(world_pos: Vector3, col: Color) -> void:
@@ -642,6 +664,10 @@ func update_effects(delta: float) -> void:
 				var vel: Vector3 = fx["vel"]
 				var rot: Vector3 = fx["rot"]
 				node.position += vel * delta
+				if node.position.z > 10.5:
+					_release_effect_at(i)
+					i -= 1
+					continue
 				node.rotation += rot * delta
 				# Осколки сохраняют полный сочный размер и индивидуальные пропорции первые 55% полёта, затем плавно тают
 				var shrink_t: float = clampf((t - 0.55) / 0.45, 0.0, 1.0)
@@ -650,12 +676,18 @@ func update_effects(delta: float) -> void:
 			FxType.SMOKE_PUFF:
 				var s_vel: Vector3 = fx["vel"]
 				node.position += s_vel * (1.0 - t * 0.45) * delta
+				if node.position.z > 8.5:
+					_release_effect_at(i)
+					i -= 1
+					continue
 				var s_sc: float = lerpf(float(fx["start_scale"]), float(fx["end_scale"]), 1.0 - pow(1.0 - t, 1.8))
 				node.scale = Vector3.ONE * s_sc
 				var base_sa: float = float(fx.get("alpha", 0.72))
-				var smoke_a: float = base_sa * sin(minf(t * 2.5, 1.0) * PI * 0.5) * (1.0 - smoothstep(0.32, 1.0, t))
+				# Плавное гашение клуба дыма при приближении к объективу камеры (z -> 8.2), исключая 100% экранный overdraw на гиперскорости!
+				var cam_near_fade: float = clampf((8.2 - node.position.z) / 5.5, 0.0, 1.0)
+				var smoke_a: float = base_sa * cam_near_fade * sin(minf(t * 2.5, 1.0) * PI * 0.5) * (1.0 - smoothstep(0.32, 1.0, t))
 				var e_col: Color = fx["ember_color"]
-				var ember_a: float = maxf(0.0, 1.0 - t * 2.35)
+				var ember_a: float = maxf(0.0, 1.0 - t * 2.35) * cam_near_fade
 				node.set_instance_shader_parameter("smoke_color", Color(0.14, 0.13, 0.17, smoke_a))
 				node.set_instance_shader_parameter("core_ember_color", Color(e_col.r, e_col.g, e_col.b, ember_a))
 			FxType.SPARK_STREAK:

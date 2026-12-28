@@ -128,7 +128,7 @@ func load_data() -> void:
 	elif cfg.has_section_key("upgrades", "upgrade_points"):
 		# Мягкая миграция со старой системы очков в Квантовые Кристаллы
 		var legacy_pts: int = maxi(0, int(cfg.get_value("upgrades", "upgrade_points", 0)))
-		quantum_crystals = clampi(legacy_pts / 25, DEFAULT_STARTING_CRYSTALS, 140)
+		quantum_crystals = clampi(floori(float(legacy_pts) / 25.0), DEFAULT_STARTING_CRYSTALS, 140)
 	else:
 		quantum_crystals = DEFAULT_STARTING_CRYSTALS
 	upg_wave_shield = clampi(int(cfg.get_value("upgrades", "upg_wave_shield", 0)), 0, MAX_UPGRADE_LEVEL)

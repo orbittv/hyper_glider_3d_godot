@@ -164,6 +164,9 @@ var _current_brightness: float = 0.85
 var _tunnel_blend: float = 0.0
 var _singularity_blend: float = 0.0
 var _hyper_blend: float = 0.0
+var _last_sky_warp: float = -1.0
+var _last_sky_tunnel: float = -1.0
+var _last_tunnel_int: float = -1.0
 var _sector_index: int = 0
 var _warmup_active: bool = false
 
@@ -219,7 +222,10 @@ func _setup_world_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 
 	var sky := Sky.new()
-	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	# PROCESS_MODE_REALTIME выполняет быстрый однопроходный расчёт динамического неба (SpaceSky использует TIME),
+	# при этом во Vulkan RendererRD для Realtime Sky штатно используется кубмапа RADIANCE_SIZE_256 без предупреждений движка
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	_sky_mat = ShaderMaterial.new()
 	var sky_shader := load("res://Shaders/SpaceSky.gdshader") as Shader
 	_sky_mat.shader = sky_shader
@@ -788,16 +794,25 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 	_hyper_blend = move_toward(_hyper_blend, target_hyper, delta * 2.5)
 
 	if _sky_mat != null:
-		_sky_mat.set_shader_parameter("warp_factor", _hyper_blend)
-		_sky_mat.set_shader_parameter("tunnel_factor", _singularity_blend)
+		if absf(_hyper_blend - _last_sky_warp) > 0.0005:
+			_last_sky_warp = _hyper_blend
+			_sky_mat.set_shader_parameter("warp_factor", _hyper_blend)
+		if absf(_singularity_blend - _last_sky_tunnel) > 0.0005:
+			_last_sky_tunnel = _singularity_blend
+			_sky_mat.set_shader_parameter("tunnel_factor", _singularity_blend)
 	if _world_env != null and _world_env.environment != null:
-		_world_env.environment.fog_enabled = (not is_tunnel and _singularity_blend <= 0.02)
+		var want_fog: bool = (not is_tunnel and _singularity_blend <= 0.02)
+		if _world_env.environment.fog_enabled != want_fog:
+			_world_env.environment.fog_enabled = want_fog
 
 	if _hyper_tunnel_mesh_inst != null and _hyper_tunnel_mat != null and not _warmup_active:
-		_hyper_tunnel_mesh_inst.visible = _tunnel_blend > 0.01
-		_hyper_tunnel_mat.set_shader_parameter("tunnel_intensity", _tunnel_blend)
-		_hyper_tunnel_mat.set_shader_parameter("rainbow_mode", 0.55 if is_tunnel else 0.25)
-		_hyper_tunnel_mat.set_shader_parameter("scroll_speed", 1.95 if is_tunnel else 1.55)
+		var show_tun: bool = _tunnel_blend > 0.01
+		_hyper_tunnel_mesh_inst.visible = show_tun
+		if show_tun or absf(_tunnel_blend - _last_tunnel_int) > 0.0005:
+			_last_tunnel_int = _tunnel_blend
+			_hyper_tunnel_mat.set_shader_parameter("tunnel_intensity", _tunnel_blend)
+			_hyper_tunnel_mat.set_shader_parameter("rainbow_mode", 0.55 if is_tunnel else 0.25)
+			_hyper_tunnel_mat.set_shader_parameter("scroll_speed", 1.95 if is_tunnel else 1.55)
 
 	if _tunnel_singularity_root != null and _tunnel_singularity_mat != null and not _warmup_active:
 		var show_sing: bool = _singularity_blend > 0.01
@@ -874,9 +889,9 @@ func update_environment(delta: float, forward_speed: float, is_hyper: bool, is_t
 					if _moon_ring_inst != null:
 						_moon_ring_inst.rotation_degrees = Vector3(randf_range(60.0, 76.0), opp_side * randf_range(16.0, 32.0), -opp_side * randf_range(12.0, 26.0))
 
-	# 100% GPU-прокрутка всех 340 3D-звёзд через 2 uniform-параметра без CPU-цикла и без перезаливки MultiMesh!
+	# 100% GPU-прокрутка всех 420 3D-звёзд через 2 uniform-параметра без CPU-цикла и без перезаливки MultiMesh!
 	var star_speed: float = forward_speed * (1.65 if is_tunnel else (1.55 if is_hyper else 1.15))
-	var streak_len: float = lerpf(1.2, 3.8 if is_tunnel else 6.0, _hyper_blend) + clampf((forward_speed - 38.0) * 0.05, 0.0, 2.5)
+	var streak_len: float = lerpf(1.2, 3.6 if is_tunnel else 5.2, _hyper_blend) + clampf((forward_speed - 38.0) * 0.04, 0.0, 1.8)
 	_star_scroll_z = fmod(_star_scroll_z + star_speed * delta, 201.0 * 64.0)
 	if _star_shader_mat != null:
 		_star_shader_mat.set_shader_parameter("scroll_z", _star_scroll_z)

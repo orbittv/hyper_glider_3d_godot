@@ -18,6 +18,7 @@ enum Kind {
 var kind: Kind = Kind.PLASMA_BASE
 var is_active: bool = false
 var is_enemy: bool = false
+var active_pool_idx: int = -1
 var velocity: Vector3 = Vector3(0.0, 0.0, -110.0)
 var damage: float = 20.0
 var hit_radius: float = 1.15
@@ -203,7 +204,7 @@ func _ensure_visual_nodes() -> void:
 	_ribbon_trail.mesh_alignment = LineBase3D.MESH_ALIGNMENT_BILLBOARD
 	_ribbon_trail.material_mode = LineBase3D.MATERIAL_MODE_ADD
 	_ribbon_trail.width_curve = _trail_width_curve
-	_ribbon_trail.min_section_length = 0.45
+	_ribbon_trail.min_section_length = 1.05
 	_ribbon_trail.emitting = false
 	_ribbon_trail.visible = false
 	_visual_root.add_child(_ribbon_trail)
@@ -228,6 +229,7 @@ func _configure_ribbon_trail(enabled: bool, local_pos: Vector3 = Vector3.ZERO, w
 
 func deactivate_projectile() -> void:
 	is_active = false
+	active_pool_idx = -1
 	visible = false
 	target_entity = null
 	if _ribbon_trail != null:

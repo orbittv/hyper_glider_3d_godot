@@ -239,7 +239,8 @@ static func build_shader_warmup_cluster() -> Node3D:
 	]
 	for i: int in range(mats.size()):
 		var mi := MeshInstance3D.new()
-		mi.mesh = _bh_disk_mesh if mats[i] == _mat_black_hole_singularity else _rock_meshes_low[0]
+		var warmup_mesh: Mesh = _bh_disk_mesh if mats[i] == _mat_black_hole_singularity else (_rock_meshes_low[0] as Mesh)
+		mi.mesh = warmup_mesh
 		mi.material_override = mats[i]
 		mi.scale = Vector3.ONE * 0.05
 		mi.position = Vector3(float(i - 5) * 0.15, 0.0, 0.0)
@@ -916,8 +917,8 @@ func setup_entity(
 			barrier_rot_vel = (0.44 if randi() % 2 == 0 else -0.44) if (wave_num >= 6 and randf() < 0.36) else 0.0
 			_build_laser_barrier_visual()
 		Kind.ENEMY_BOSS_3D:
-			var boss_idx: int = override_boss_index if override_boss_index >= 0 else maxi(0, (wave_num / 3) - 1)
-			boss_tier = 1 + (boss_idx / 4)
+			var boss_idx: int = override_boss_index if override_boss_index >= 0 else maxi(0, floori(float(wave_num) / 3.0) - 1)
+			boss_tier = 1 + floori(float(boss_idx) / 4.0)
 			var arch_idx: int = posmod(boss_idx, 4)
 			# Босс чувствуется настоящим флагманом: защищён варп-щитом на выходе из гиперпространства,
 			# успевает раскрыть все фазы атаки и перейти в Фазу Ярости соразмерно росту DPS игрока!

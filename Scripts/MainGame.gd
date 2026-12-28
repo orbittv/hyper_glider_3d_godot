@@ -32,6 +32,8 @@ var _director: SpawnDirector3D
 
 var _entities_root: Node3D
 var _frame_entities: Array[Node] = []
+var _hostile_entities: Array[SpaceEntity3D] = []
+var _hostile_cache_valid: bool = false
 var _projectiles_root: Node3D
 var _active_projectiles: Array[WeaponProjectile3D] = []
 var _free_projectiles: Array[WeaponProjectile3D] = []
@@ -144,6 +146,12 @@ var _slot_labels: Array[Label] = []
 var _btn_hyper: Button
 var _hyper_ready_shimmer: ColorRect
 var _bar_hyper: ProgressBar
+const HYPER_CUE_DURATION: float = 1.24
+const HYPER_CUE_MAX_ALPHA: float = 0.66
+var _lbl_hyper_fly_cue: Label
+var _hyper_cue_timer: float = 0.0
+var _hyper_cue_arrival_triggered: bool = false
+var _hyper_btn_arrival_pop: float = 0.0
 
 var _menu_overlay: Control
 var _lbl_menu_records: Label
@@ -255,11 +263,17 @@ func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_GO_BACK_REQUEST:
 			_handle_back_navigation()
-		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED:
+		NOTIFICATION_APPLICATION_FOCUS_OUT:
 			_reset_touch_drag_state()
 			_flush_settings_save()
 			_bank_uncommitted_credits()
-			if _state == GameState.PLAYING:
+			if _config != null:
+				_config.save_data()
+		NOTIFICATION_APPLICATION_PAUSED:
+			_reset_touch_drag_state()
+			_flush_settings_save()
+			_bank_uncommitted_credits()
+			if _state == GameState.PLAYING and OS.has_feature("mobile"):
 				_toggle_pause(true)
 			if _config != null:
 				_config.save_data()
@@ -289,6 +303,21 @@ func _get_active_entities() -> Array[Node]:
 	return _frame_entities if not _frame_entities.is_empty() else _entities_root.get_children()
 
 
+func _rebuild_hostile_entities_cache() -> void:
+	_hostile_entities.clear()
+	var src: Array[Node] = _get_active_entities()
+	for child: Node in src:
+		var ent := child as SpaceEntity3D
+		if ent != null and ent.is_hostile() and not ent.is_destroyed and not ent.is_queued_for_deletion():
+			_hostile_entities.append(ent)
+
+
+func _get_hostile_entities() -> Array[SpaceEntity3D]:
+	if not _hostile_cache_valid:
+		_rebuild_hostile_entities_cache()
+	return _hostile_entities
+
+
 func _increment_combo(step: int = 1) -> void:
 	var prev_c: int = _combo
 	_combo = mini(_combo + step, 8)
@@ -303,7 +332,7 @@ func _bank_uncommitted_credits() -> void:
 		return
 	# Боевые очки конвертируются в Квантовые Кристаллы по курсу 1 КР за 1000 очков (остаток копится)
 	if _score > _last_banked_score:
-		var whole: int = (_score - _last_banked_score) / GameConfig.SCORE_PER_BONUS_CRYSTAL
+		var whole: int = floori(float(_score - _last_banked_score) / float(GameConfig.SCORE_PER_BONUS_CRYSTAL))
 		if whole > 0:
 			_last_banked_score += whole * GameConfig.SCORE_PER_BONUS_CRYSTAL
 			_award_crystals(whole, false)
@@ -423,6 +452,8 @@ func _exit_tree() -> void:
 	_shader_warmup_node = null
 	_active_boss = null
 	_frame_entities.clear()
+	_hostile_entities.clear()
+	_hostile_cache_valid = false
 	_frame_projectiles.clear()
 	_active_touches.clear()
 	_modal_cards.clear()
@@ -624,12 +655,18 @@ func _process(delta: float) -> void:
 	elif _lbl_combo != null and _lbl_combo.scale != Vector2.ONE:
 		_lbl_combo.scale = Vector2.ONE
 
+	if _state == GameState.PLAYING:
+		_update_hyper_ready_fly_cue(unscaled_dt)
+		if _hyper_btn_arrival_pop > 0.0:
+			_hyper_btn_arrival_pop = maxf(0.0, _hyper_btn_arrival_pop - unscaled_dt)
+
 	# Яркое неоновое сияние, пульсация масштаба и перелив кнопки готовой Гиперскорости (100% заряда)
 	if _state == GameState.PLAYING and _btn_hyper != null and _hyper_charge >= 100.0 and _hyper_timer <= 0.0 and _tunnel_timer <= 0.0:
 		var t_ms: float = float(Time.get_ticks_msec())
 		var hb: float = 0.5 + 0.5 * sin(t_ms * 0.0085)
+		var arrival_boost: float = sin((_hyper_btn_arrival_pop / 0.26) * PI) * 0.11 if _hyper_btn_arrival_pop > 0.0 else 0.0
 		_btn_hyper.pivot_offset = _btn_hyper.size * 0.5
-		var pulse_sc: float = 1.0 + 0.055 * hb
+		var pulse_sc: float = 1.0 + 0.055 * hb + arrival_boost
 		_btn_hyper.scale = Vector2(pulse_sc, pulse_sc)
 		var hsb := _btn_hyper.get_theme_stylebox("normal") as StyleBoxFlat
 		if hsb != null:
@@ -793,7 +830,7 @@ func _update_gameplay_3d(delta: float) -> void:
 		_prev_wingtips[p_i] += Vector3(0.0, 0.0, wing_drift_spd * delta)
 	_wingtip_trail_timer -= delta
 	if _glider.is_barrel_rolling() or _wingtip_trail_timer <= 0.0:
-		_wingtip_trail_timer = 0.014
+		_wingtip_trail_timer = 0.028 if _fx3d.get_active_count() >= 92 else 0.018
 		var cur_tips: Array[Vector3] = _glider.get_wingtip_positions()
 		if _prev_wingtips.size() == 2:
 			if _glider.current_vel.length() > 1.8 or _glider.is_barrel_rolling() or is_hyper or is_tunnel:
@@ -810,8 +847,10 @@ func _update_gameplay_3d(delta: float) -> void:
 	_update_camera_3d(delta, is_hyper, is_tunnel)
 	_env3d.update_environment(delta, current_forward_speed, is_hyper, is_tunnel)
 
-	# Единый снимок активных 3D-объектов на текущий кадр (без 6..8 повторных get_children())
+	# Единый снимок активных 3D-объектов и отфильтрованный список враждебных целей на текущий кадр
 	_frame_entities = _entities_root.get_children()
+	_rebuild_hostile_entities_cache()
+	_hostile_cache_valid = true
 
 	# Спавн 3D-метеоритов, сфер и Чёрных дыр
 	_director.update_spawning(
@@ -832,6 +871,8 @@ func _update_gameplay_3d(delta: float) -> void:
 	_update_projectiles_3d(delta)
 	_update_entities_3d(delta, _smoothed_speed_mult, is_hyper or is_tunnel)
 	_frame_entities.clear()
+	_hostile_entities.clear()
+	_hostile_cache_valid = false
 	_fx3d.update_effects(delta)
 	_update_hud_ui()
 
@@ -1101,6 +1142,7 @@ func _spawn_projectile(
 		proj.damage *= dmg_m
 		if proj.splash_radius > 0.0:
 			proj.splash_radius *= _config.get_hull_blast_radius_mult()
+	proj.active_pool_idx = _active_projectiles.size()
 	_active_projectiles.append(proj)
 	return proj
 
@@ -1111,7 +1153,10 @@ func _release_projectile_at(active_idx: int) -> void:
 	var proj: WeaponProjectile3D = _active_projectiles[active_idx]
 	var last_idx: int = _active_projectiles.size() - 1
 	if active_idx != last_idx:
-		_active_projectiles[active_idx] = _active_projectiles[last_idx]
+		var swapped: WeaponProjectile3D = _active_projectiles[last_idx]
+		_active_projectiles[active_idx] = swapped
+		if is_instance_valid(swapped):
+			swapped.active_pool_idx = active_idx
 	_active_projectiles.resize(last_idx)
 	if is_instance_valid(proj) and proj.is_active:
 		proj.deactivate_projectile()
@@ -1121,9 +1166,13 @@ func _release_projectile_at(active_idx: int) -> void:
 func _release_projectile(proj: WeaponProjectile3D) -> void:
 	if proj == null:
 		return
-	var idx: int = _active_projectiles.find(proj)
-	if idx >= 0:
+	var idx: int = proj.active_pool_idx
+	if idx >= 0 and idx < _active_projectiles.size() and _active_projectiles[idx] == proj:
 		_release_projectile_at(idx)
+		return
+	var found_idx: int = _active_projectiles.find(proj)
+	if found_idx >= 0:
+		_release_projectile_at(found_idx)
 	elif is_instance_valid(proj) and proj.is_active:
 		proj.deactivate_projectile()
 		_free_projectiles.append(proj)
@@ -1159,10 +1208,8 @@ func _find_best_meteor_target(max_dist_z: float, max_xy_offset: float) -> SpaceE
 	var best_score: float = 999999.0
 	var g_pos: Vector3 = _glider.global_position
 
-	var entities_src: Array[Node] = _get_active_entities()
-	for child: Node in entities_src:
-		var ent := child as SpaceEntity3D
-		if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
+	for ent: SpaceEntity3D in _get_hostile_entities():
+		if not is_instance_valid(ent) or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
 		var aim_pos: Vector3 = ent.get_aim_target_position(g_pos)
 		var dz: float = g_pos.z - aim_pos.z
@@ -1186,10 +1233,8 @@ func _find_chain_laser_target(primary: SpaceEntity3D, max_chain_dist: float) -> 
 	var best: SpaceEntity3D = null
 	var best_d: float = max_chain_dist
 	var p_pos: Vector3 = primary.global_position
-	var entities_src: Array[Node] = _get_active_entities()
-	for child: Node in entities_src:
-		var ent := child as SpaceEntity3D
-		if ent == null or ent == primary or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
+	for ent: SpaceEntity3D in _get_hostile_entities():
+		if not is_instance_valid(ent) or ent == primary or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
 		var d: float = p_pos.distance_to(ent.global_position)
 		if d < best_d:
@@ -1217,7 +1262,7 @@ static func _point_to_segment_dist_sq(pt: Vector3, seg_a: Vector3, seg_b: Vector
 func _update_projectiles_3d(delta: float) -> void:
 	var g_pos: Vector3 = _glider.global_position
 	var is_warp_invuln: bool = (_hyper_timer > 0.0 or _tunnel_timer > 0.0)
-	var entities_list: Array[Node] = _get_active_entities()
+	var hostiles_list: Array[SpaceEntity3D] = _get_hostile_entities()
 
 	# Итерируем по снимку активных снарядов кадра, чтобы реэнтерабельная очистка _clear_enemy_projectiles()
 	# при смерти Босса или защитной волне Грави-Щита никогда не сдвигала индексы и не вызывала Out of bounds!
@@ -1266,9 +1311,8 @@ func _update_projectiles_3d(delta: float) -> void:
 		var hit_any: bool = false
 		var hit_ent: SpaceEntity3D = null
 		var hit_ref_pos := Vector3.ZERO
-		for e_child: Node in entities_list:
-			var ent := e_child as SpaceEntity3D
-			if ent == null or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
+		for ent: SpaceEntity3D in hostiles_list:
+			if not is_instance_valid(ent) or ent.is_destroyed or ent.is_queued_for_deletion():
 				continue
 			var combined_r: float = proj.hit_radius + ent.radius
 			var ez: float = ent.position.z
@@ -1327,9 +1371,8 @@ func _apply_damage_to_entity(ent: SpaceEntity3D, amount: float) -> bool:
 func _apply_aoe_explosion(center: Vector3, radius: float, aoe_dmg: float, col: Color, exclude_ent: SpaceEntity3D = null) -> void:
 	_fx3d.spawn_plasma_blast(center, radius * 0.35, col)
 	var r_sq: float = radius * radius
-	for e_child: Node in _get_active_entities():
-		var ent := e_child as SpaceEntity3D
-		if ent == null or ent == exclude_ent or not ent.is_hostile() or ent.is_destroyed or ent.is_queued_for_deletion():
+	for ent: SpaceEntity3D in _get_hostile_entities():
+		if not is_instance_valid(ent) or ent == exclude_ent or ent.is_destroyed or ent.is_queued_for_deletion():
 			continue
 		if center.distance_squared_to(ent.get_aim_target_position(center)) <= r_sq:
 			_apply_damage_to_entity(ent, aoe_dmg)
@@ -1394,7 +1437,7 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 			Input.vibrate_handheld(130)
 		var gold_drop_cnt: int = mini(3 + (ent.boss_tier - 1), 7)
 		_spawn_crystal_burst(pos, gold_drop_cnt, 3)
-		_spawn_crystal_burst(pos, 4 + mini(_wave / 3, 4), 1)
+		_spawn_crystal_burst(pos, 4 + mini(floori(float(_wave) / 3.0), 4), 1)
 		_cam_shake = 1.25
 		_trigger_screen_flash(exp_col, 0.50)
 		_show_banner(ent.boss_title + " УНИЧТОЖЕН! ОТКРЫТА 3D ЧЁРНАЯ ДЫРА!", Color(1.0, 0.88, 0.30), 3.4)
@@ -1412,11 +1455,11 @@ func _on_meteor_destroyed(ent: SpaceEntity3D) -> void:
 		_spawn_floating_3d_text(pos, "+%d ПЛАЗМА-ВЗРЫВ!" % pts, exp_col)
 		# Цепная детонация соседних метеоритов и врагов!
 		var blast_r: float = (8.8 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 7.2) * _config.get_hull_blast_radius_mult()
+		var blast_r_sq: float = blast_r * blast_r
 		var blast_dmg: float = 105.0 if ent.kind == SpaceEntity3D.Kind.METEOR_PLASMA_GOLD else 78.0
-		for other_node: Node in _get_active_entities():
-			var other := other_node as SpaceEntity3D
-			if other != null and other != ent and other.is_hostile() and not other.is_destroyed and not other.is_queued_for_deletion():
-				if pos.distance_to(other.global_position) <= blast_r:
+		for other: SpaceEntity3D in _get_hostile_entities():
+			if is_instance_valid(other) and other != ent and not other.is_destroyed and not other.is_queued_for_deletion():
+				if pos.distance_squared_to(other.global_position) <= blast_r_sq:
 					_apply_damage_to_entity(other, blast_dmg)
 	else:
 		# Обычные астероиды раскалываются без тряски камеры (сохраняя плавный полёт), а подбитые вражеские корабли и пилоны дают лёгкий боевой импульс!
@@ -1676,7 +1719,8 @@ func _fire_enemy_weapons_3d(ent: SpaceEntity3D) -> void:
 					for i: int in range(shots):
 						var sx: float = -3.4 if i % 2 == 0 else 3.4
 						var sy: float = -0.45 if i < 2 else (0.55 if i < 4 else 0.0)
-						var spread_c: float = (float(i / 2) - 0.5) * 0.14
+						var pair_idx: int = floori(float(i) * 0.5)
+						var spread_c: float = (float(pair_idx) - 0.5) * 0.14
 						var m_pos: Vector3 = start_pos + Vector3(sx, sy, 0.0)
 						var dir_c := Vector3(to_player.x + spread_c, to_player.y + sy * 0.08, maxf(0.70, to_player.z)).normalized()
 						_spawn_projectile(WeaponProjectile3D.Kind.ENEMY_PLASMA_BOLT, m_pos, dir_c * 50.0)
@@ -1875,6 +1919,7 @@ func _try_award_clean_sector_bonus(is_boss_duel: bool) -> void:
 
 
 func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
+	_hide_hyper_ready_fly_cue()
 	_audio.play_black_hole_enter()
 	_audio.set_tunnel_mode(true)
 	if _game_mode == GameConfig.GameMode.BOSS_RUSH:
@@ -1889,19 +1934,26 @@ func _enter_hyper_tunnel(bh_pos: Vector3) -> void:
 	_spawn_floating_3d_text(bh_pos, "ГИПЕР-ТУННЕЛЬ +%d!" % tunnel_pts, Color(0.85, 0.45, 1.0))
 
 	# Расчищаем текущие метеориты, вражеские корабли и вражеские снаряды при входе в Чёрную дыру
+	# (полные многослойные взрывы — только для ближайших 4 целей перед камерой, остальные — лёгкой вспышкой без спама 400 FX-нод за 1 кадр!)
 	_clear_enemy_projectiles(true)
+	var full_burst_budget: int = 4
 	var entities_src: Array[Node] = _get_active_entities()
 	for child: Node in entities_src:
 		var ent := child as SpaceEntity3D
 		if ent != null and ent.is_hostile() and ent.kind != SpaceEntity3D.Kind.ENEMY_BOSS_3D and not ent.is_destroyed and not ent.is_queued_for_deletion():
 			ent.is_destroyed = true
-			if ent.is_laser_barrier():
-				var t_bp: Array[Vector3] = ent.get_barrier_pylon_positions_world()
-				_explode_barrier_pylons(t_bp[0], t_bp[1], Color(0.75, 0.35, 1.0), 1.30)
-			elif ent.is_enemy_ship():
-				_fx3d.spawn_ship_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
+			var e_pos: Vector3 = ent.global_position
+			if full_burst_budget > 0 and e_pos.z > -54.0:
+				full_burst_budget -= 1
+				if ent.is_laser_barrier():
+					var t_bp: Array[Vector3] = ent.get_barrier_pylon_positions_world()
+					_explode_barrier_pylons(t_bp[0], t_bp[1], Color(0.75, 0.35, 1.0), 1.30)
+				elif ent.is_enemy_ship():
+					_fx3d.spawn_ship_explosion(e_pos, ent.radius, Color(0.75, 0.35, 1.0), false)
+				else:
+					_fx3d.spawn_meteor_explosion(e_pos, ent.radius, Color(0.75, 0.35, 1.0), false)
 			else:
-				_fx3d.spawn_meteor_explosion(ent.global_position, ent.radius, Color(0.75, 0.35, 1.0), false)
+				_fx3d.spawn_hit_spark(e_pos, Color(0.75, 0.35, 1.0))
 			ent.queue_free()
 
 
@@ -1928,13 +1980,74 @@ func _add_hyper_charge(amount: float) -> void:
 	if not was_ready and _hyper_charge >= 100.0:
 		_audio.play_weapon_pickup()
 		_trigger_edge_flash(Color(0.24, 1.0, 0.82), 0.48)
+		_trigger_hyper_ready_fly_cue()
 		if _banner_timer <= 0.0:
 			_show_banner("ГИПЕРСКОРОСТЬ ГОТОВА — ЖМИ КНОПКУ!", Color(0.34, 1.0, 0.84), 2.3)
+
+
+func _trigger_hyper_ready_fly_cue() -> void:
+	if _lbl_hyper_fly_cue == null:
+		return
+	_hyper_cue_timer = HYPER_CUE_DURATION
+	_hyper_cue_arrival_triggered = false
+	_lbl_hyper_fly_cue.visible = true
+	_update_hyper_ready_fly_cue(0.0)
+
+
+func _hide_hyper_ready_fly_cue() -> void:
+	_hyper_cue_timer = 0.0
+	_hyper_cue_arrival_triggered = false
+	_hyper_btn_arrival_pop = 0.0
+	if _lbl_hyper_fly_cue != null:
+		_lbl_hyper_fly_cue.visible = false
+
+
+func _update_hyper_ready_fly_cue(delta: float) -> void:
+	if _hyper_cue_timer <= 0.0 or _lbl_hyper_fly_cue == null:
+		return
+	_hyper_cue_timer = maxf(0.0, _hyper_cue_timer - delta)
+	if _hyper_cue_timer <= 0.0:
+		_lbl_hyper_fly_cue.visible = false
+		return
+
+	var p: float = clampf(1.0 - (_hyper_cue_timer / HYPER_CUE_DURATION), 0.0, 1.0)
+	var start_pt := Vector2(_view_w * 0.5, _view_h * 0.48)
+	var target_pt := Vector2(_view_w - 120.0, _safe_top_vp + 88.0)
+	if _btn_hyper != null and _btn_hyper.size.x > 10.0 and _btn_hyper.position.x > 20.0:
+		var b_rect: Rect2 = _btn_hyper.get_global_rect()
+		target_pt = b_rect.position + b_rect.size * 0.5
+
+	# Мягкое проявление с лёгким подъёмом в середине экрана, затем плавный уход вверх прямо к кнопке Гиперскорости!
+	var hover_lift: float = smoothstep(0.0, 0.24, p) * 14.0
+	var base_start := Vector2(start_pt.x, start_pt.y - hover_lift)
+	var raw_u: float = clampf((p - 0.18) / 0.78, 0.0, 1.0)
+	var move_u: float = raw_u * raw_u * (3.0 - 2.0 * raw_u)
+
+	var ctrl_pt := Vector2(lerpf(base_start.x, target_pt.x, 0.18), lerpf(base_start.y, target_pt.y, 0.66))
+	var inv_u: float = 1.0 - move_u
+	var cur_center: Vector2 = base_start * (inv_u * inv_u) + ctrl_pt * (2.0 * inv_u * move_u) + target_pt * (move_u * move_u)
+
+	if p >= 0.84 and not _hyper_cue_arrival_triggered:
+		_hyper_cue_arrival_triggered = true
+		_hyper_btn_arrival_pop = 0.26
+
+	var fade_in: float = smoothstep(0.0, 0.14, p)
+	var fade_out: float = 1.0 - smoothstep(0.76, 1.0, p)
+	var alpha_val: float = HYPER_CUE_MAX_ALPHA * fade_in * fade_out
+
+	var pop_in_sc: float = lerpf(0.88, 1.04, fade_in)
+	var fly_sc: float = lerpf(pop_in_sc, 0.58, move_u)
+	_lbl_hyper_fly_cue.pivot_offset = _lbl_hyper_fly_cue.size * 0.5
+	_lbl_hyper_fly_cue.position = cur_center - _lbl_hyper_fly_cue.pivot_offset
+	_lbl_hyper_fly_cue.scale = Vector2(fly_sc, fly_sc)
+	var tint: Color = Color(1.0, 1.0, 1.0, alpha_val).lerp(Color(1.0, 0.96, 0.68, alpha_val), move_u * 0.65)
+	_lbl_hyper_fly_cue.modulate = tint
 
 
 func _try_activate_hyper_core() -> void:
 	if _state != GameState.PLAYING or _hyper_charge < 100.0 or _hyper_timer > 0.0 or _tunnel_timer > 0.0:
 		return
+	_hide_hyper_ready_fly_cue()
 	_hyper_charge = 0.0
 	_hyper_timer = 6.2 + _config.get_hyper_duration_bonus()
 	_audio.play_hyperjump()
@@ -2079,10 +2192,13 @@ func _clear_world_entities() -> void:
 	_slowmo_timer = 0.0
 	_boss_cinematic_timer = 0.0
 	_banner_timer = 0.0
+	_hide_hyper_ready_fly_cue()
 	if _lbl_banner != null:
 		_lbl_banner.visible = false
 	_prev_wingtips.clear()
 	_frame_entities.clear()
+	_hostile_entities.clear()
+	_hostile_cache_valid = false
 	_frame_projectiles.clear()
 	for c: Node in _entities_root.get_children():
 		c.queue_free()
@@ -2251,6 +2367,7 @@ func _toggle_pause(paused: bool) -> void:
 
 func _trigger_game_over() -> void:
 	_reset_touch_drag_state()
+	_hide_hyper_ready_fly_cue()
 	Engine.time_scale = 1.0
 	_slowmo_timer = 0.0
 	_state = GameState.GAME_OVER
@@ -2261,7 +2378,7 @@ func _trigger_game_over() -> void:
 
 	var is_new_rec: bool = _config.register_run_result(_game_mode, _score, _wave)
 	_bank_uncommitted_credits()
-	var wave_bonus_crystals: int = maxi(1, _wave / 2)
+	var wave_bonus_crystals: int = maxi(1, floori(float(_wave) * 0.5))
 	_award_crystals(wave_bonus_crystals, true)
 	_crystals_dirty_save = false
 	var earned_credits: int = _run_crystals
@@ -2732,6 +2849,26 @@ func _build_hud_ui() -> void:
 	_bar_boss_hp.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	boss_bar_stack.add_child(_bar_boss_hp)
 
+	# 6. Полупрозрачная подсказка «▲ ГИПЕР ГОТОВ ▲» — появляется в середине экрана и уходит вверх к кнопке Гиперскорости
+	_lbl_hyper_fly_cue = UiBuilder.create_label(
+		"▲ ГИПЕР ГОТОВ ▲",
+		23,
+		Color(0.36, 1.0, 0.86, 1.0),
+		HORIZONTAL_ALIGNMENT_CENTER,
+		4
+	)
+	_lbl_hyper_fly_cue.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_lbl_hyper_fly_cue.add_theme_color_override("font_outline_color", Color(0.01, 0.04, 0.10, 0.72))
+	_lbl_hyper_fly_cue.add_theme_color_override("font_shadow_color", Color(0.14, 0.98, 0.82, 0.42))
+	_lbl_hyper_fly_cue.add_theme_constant_override("shadow_outline_size", 6)
+	_lbl_hyper_fly_cue.add_theme_constant_override("shadow_offset_x", 0)
+	_lbl_hyper_fly_cue.add_theme_constant_override("shadow_offset_y", 0)
+	_lbl_hyper_fly_cue.size = Vector2(312.0, 38.0)
+	_lbl_hyper_fly_cue.pivot_offset = Vector2(156.0, 19.0)
+	_lbl_hyper_fly_cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lbl_hyper_fly_cue.visible = false
+	_hud_root.add_child(_lbl_hyper_fly_cue)
+
 
 func _reset_hud_cache() -> void:
 	_hud_c_score = -1
@@ -2897,19 +3034,19 @@ func _update_hud_ui() -> void:
 				UiBuilder.apply_button_colors(_btn_hyper, Color(0.05, 0.16, 0.28, 0.92), Color(0.24, 0.78, 0.96, 0.70))
 
 
-func _set_hyper_button_ready_fx(ready: bool) -> void:
+func _set_hyper_button_ready_fx(is_ready: bool) -> void:
 	if _hyper_ready_shimmer != null:
-		_hyper_ready_shimmer.visible = ready
+		_hyper_ready_shimmer.visible = is_ready
 	if _btn_hyper == null:
 		return
 	var sb_n := _btn_hyper.get_theme_stylebox("normal") as StyleBoxFlat
 	if sb_n != null:
-		sb_n.set_border_width_all(3 if ready else 2)
-		sb_n.shadow_size = 12 if ready else 0
+		sb_n.set_border_width_all(3 if is_ready else 2)
+		sb_n.shadow_size = 12 if is_ready else 0
 		sb_n.shadow_offset = Vector2.ZERO
-		sb_n.shadow_color = Color(0.18, 1.0, 0.82, 0.72) if ready else Color(0.0, 0.0, 0.0, 0.0)
-	_btn_hyper.add_theme_color_override("font_color", Color(1.0, 0.99, 0.88) if ready else Color(0.86, 0.96, 1.0))
-	if not ready:
+		sb_n.shadow_color = Color(0.18, 1.0, 0.82, 0.72) if is_ready else Color(0.0, 0.0, 0.0, 0.0)
+	_btn_hyper.add_theme_color_override("font_color", Color(1.0, 0.99, 0.88) if is_ready else Color(0.86, 0.96, 1.0))
+	if not is_ready:
 		_btn_hyper.scale = Vector2.ONE
 		if _bar_hyper != null:
 			var b_fill := _bar_hyper.get_theme_stylebox("fill") as StyleBoxFlat

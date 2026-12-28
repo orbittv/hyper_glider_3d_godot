@@ -40,17 +40,20 @@ void vertex() {
 }
 
 void fragment() {
-	float grav_twist = pow(v_depth_t, 2.05) * 3.1;
-	float raw_angle = atan(v_radial_dir.y, v_radial_dir.x);
-	float angle = raw_angle + grav_twist;
-	// Спокойная плавная прокрутка без высокочастотного мелькания на периферии зрения
-	float z_coord = v_depth_t * 13.0 - TIME * scroll_speed * 1.38;
-
 	// Глубокое бархатное затухание у объектива камеры (0..0.28 — убирает мелькание по краям экрана!)
 	// и бесшовное растворение в глубине перед воронкой сингулярности (0.60..0.97)
 	float near_fade = smoothstep(0.0, 0.28, v_depth_t);
 	float far_fade = smoothstep(0.97, 0.60, v_depth_t);
 	float edge_fade = near_fade * far_fade;
+	if (edge_fade * tunnel_intensity <= 0.003) {
+		discard;
+	}
+
+	float grav_twist = pow(v_depth_t, 2.05) * 3.1;
+	float raw_angle = atan(v_radial_dir.y, v_radial_dir.x);
+	float angle = raw_angle + grav_twist;
+	// Спокойная плавная прокрутка без высокочастотного мелькания на периферии зрения
+	float z_coord = v_depth_t * 13.0 - TIME * scroll_speed * 1.38;
 
 	// Мягкая базовая вуаль туманности
 	float ribbon_a = 0.5 + 0.5 * sin(angle * 3.0 + z_coord * 0.62 - TIME * 1.1);
